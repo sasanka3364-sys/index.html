@@ -204,6 +204,16 @@
 
       <!-- 2. CABANAS & GUESTS (12 CABANAS + REPAIRING) -->
       <section id="view-cabanas" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-600">
+            <div class="font-bold text-slate-900 text-sm">🏖️ 12 Cabanas & Multi-Room Group Billing</div>
+            <div>Tap any cabana, or use Multi-Room actions when one customer takes 2+ rooms.</div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="openMultiCheckInModal()" class="bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm">👥 Multi-Room Check-In</button>
+            <button onclick="openGroupCheckoutModal()" id="btn-group-checkout" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm">🧾 Combined Single Bill</button>
+          </div>
+        </div>
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-3" id="cabana-summary"></div>
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" id="cabana-grid"></div>
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
@@ -595,15 +605,23 @@ let saveTimer = null;
 let isPushing = false;
 
 // ==================== HELPERS ====================
-const todayISO = () => new Date().toISOString().slice(0, 10);
+const formatLocalISO = (d) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+};
+const todayISO = () => formatLocalISO(new Date());
 const addDaysISO = (iso, days) => {
-  const d = new Date(iso + "T00:00:00");
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  const parts = String(iso || todayISO()).split("-").map(Number);
+  const d = new Date(parts[0], (parts[1] || 1) - 1, (parts[2] || 1) + Number(days || 0));
+  return formatLocalISO(d);
 };
 const diffDays = (startISO, endISO) => {
-  const a = new Date(startISO + "T00:00:00");
-  const b = new Date(endISO + "T00:00:00");
+  const aP = String(startISO).split("-").map(Number);
+  const bP = String(endISO).split("-").map(Number);
+  const a = Date.UTC(aP[0], (aP[1] || 1) - 1, aP[2] || 1);
+  const b = Date.UTC(bP[0], (bP[1] || 1) - 1, bP[2] || 1);
   return Math.max(1, Math.round((b - a) / 86400000));
 };
 const nowTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -1567,8 +1585,14 @@ function openCabanaModal(id) {
 
     <div class="flex flex-wrap justify-between gap-2">
       <button onclick="closeModal(); document.getElementById('pos-target').value='${c.id}'; switchTab('pos');" class="px-3 py-2 rounded-xl bg-indigo-100 text-indigo-800 text-xs font-bold">+ Add Food / Activity</button>
-      <button onclick="checkoutCabana(${c.id})" class="px-5 py-2 rounded-xl bg-teal-600 text-white text-sm font-bold">✅ Checkout & Print Bill</button>
+      <button onclick="checkoutCabana(${c.id})" class="px-5 py-2 rounded-xl bg-teal-600 text-white text-sm font-bold">✅ Checkout This Room</button>
     </div>
+    ${state.cabanas.filter(x => x.status === "occupied").length >= 2 ? `
+    <div class="mt-2.5">
+      <button onclick="openGroupCheckoutModal(${c.id})" class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs font-extrabold shadow-sm">
+        🧾 Combine with Other Rooms (One Single Bill)
+      </button>
+    </div>` : ''}
     <div class="mt-3 pt-3 border-t flex justify-between items-center">
       <span class="text-[11px] text-slate-400">Wrong check-in or cancelled stay?</span>
       <button onclick="requireOwner(() => cancelCabanaCheckIn(${c.id}))" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">❌ Cancel Check-In (No Bill)</button>
@@ -1691,6 +1715,340 @@ function checkoutCabana(id) {
   showReceiptModal(inv.id);
 }
 
+// ==================== MULTI-ROOM CHECK-IN & COMBINED SINGLE BILL ====================
+function openMultiCheckInModal() {
+  const availCabs = state.cabanas.filter(c => c.status === "available");
+  if (availCabs.length === 0) {
+    return toast("⚠️ No available cabanas right now!");
+  }
+  openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="font-bold text-lg">👥 Multi-Room Check-In (1 Customer)</h3>
+      <button onclick="closeModal()" class="text-slate-400 font-bold text-lg">✕</button>
+    </div>
+    <p class="text-xs text-slate-500 mb-3">Select 2 or more cabanas for the same customer/family. At checkout, you can combine all rooms into <strong>one single bill</strong>.</p>
+    <form onsubmit="submitMultiCheckIn(event)" class="space-y-3 text-sm">
+      <div>
+        <label class="text-xs font-bold text-slate-600 block mb-1.5">Select Available Cabanas *</label>
+        <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-36 overflow-y-auto p-1">
+          ${availCabs.map(c => `
+            <label class="flex items-center gap-1.5 border rounded-xl px-2.5 py-2 text-xs font-bold bg-slate-50 cursor-pointer hover:border-teal-500">
+              <input type="checkbox" name="cabanaIds" value="${c.id}" class="accent-teal-600 w-4 h-4" />
+              <span>${c.name}</span>
+            </label>
+          `).join("")}
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input required name="name" placeholder="Primary Customer Name *" class="border rounded-xl p-2 col-span-2" />
+        <input name="passport" placeholder="Passport / NIC" class="border rounded-xl p-2" />
+        <input name="country" placeholder="Country (e.g. Sri Lanka)" class="border rounded-xl p-2" />
+        <input name="phone" placeholder="WhatsApp / Phone (e.g. 9477...)" class="border rounded-xl p-2 col-span-2" />
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="text-xs font-bold text-slate-500">Booking Type</label>
+          <select name="partyType" class="w-full border rounded-xl p-2">
+            <option value="Family">Family</option>
+            <option value="Friends">Friends</option>
+            <option value="Couple">Couple</option>
+            <option value="Solo">Solo</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">Pax / Room</label>
+          <input type="number" name="pax" value="2" min="1" class="w-full border rounded-xl p-2" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">Meal Plan</label>
+          <select name="mealPlan" class="w-full border rounded-xl p-2">
+            <option value="RO">RO</option>
+            <option value="BB">BB</option>
+            <option value="HB">HB</option>
+            <option value="FB">FB</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="text-xs font-bold text-slate-500">Rate / Room / Night</label>
+          <input type="number" name="rate" value="60" min="0" step="0.01" required class="w-full border rounded-xl p-2" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">Currency</label>
+          <select name="currency" class="w-full border rounded-xl p-2">
+            <option value="USD">USD ($)</option>
+            <option value="LKR">LKR (Rs.)</option>
+            <option value="EUR">EUR (€)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">Nights</label>
+          <input type="number" name="nights" value="1" min="1" required class="w-full border rounded-xl p-2" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 font-bold">Cancel</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold">✅ Check-In Selected Rooms</button>
+      </div>
+    </form>
+  `);
+}
+
+function submitMultiCheckIn(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const selectedIds = fd.getAll("cabanaIds").map(Number);
+  if (selectedIds.length === 0) {
+    return toast("⚠️ Please select at least 1 cabana!");
+  }
+  const groupId = "grp_" + Date.now();
+  const checkInDate = todayISO();
+  selectedIds.forEach(id => {
+    const c = state.cabanas.find(x => x.id === id);
+    if (!c || c.status !== "available") return;
+    c.status = "occupied";
+    c.folio = [];
+    c.guest = {
+      name: fd.get("name").trim(),
+      passport: fd.get("passport").trim(),
+      country: fd.get("country").trim(),
+      phone: fd.get("phone").trim(),
+      partyType: fd.get("partyType"),
+      pax: Number(fd.get("pax")) || 1,
+      billingPref: selectedIds.length > 1 ? "Combined Single Bill" : "Single Bill",
+      mealPlan: fd.get("mealPlan"),
+      rate: Number(fd.get("rate")) || 0,
+      currency: fd.get("currency"),
+      nights: Number(fd.get("nights")) || 1,
+      checkInDate,
+      advancePaidLKR: 0,
+      groupId
+    };
+  });
+  closeModal();
+  saveState();
+  toast(`✅ Checked-In ${selectedIds.length} cabanas for ${fd.get("name").trim()}!`);
+}
+
+function getCabanaNetDueLKR(c) {
+  if (!c || !c.guest) return 0;
+  const g = c.guest;
+  const roomLKR = toLKR(g.rate * g.nights, g.currency);
+  const folioLKR = (c.folio || []).reduce((s, f) => s + (Number(f.totalLKR) || 0), 0);
+  const advLKR = Number(g.advancePaidLKR) || 0;
+  return Math.max(0, roomLKR + folioLKR - advLKR);
+}
+
+function openGroupCheckoutModal(primaryCabanaId = null) {
+  const occ = state.cabanas.filter(c => c.status === "occupied" && c.guest);
+  if (occ.length === 0) {
+    return toast("⚠️ No occupied cabanas to checkout right now.");
+  }
+
+  // Smart pre-selection: match same groupId, same customer name (case-insensitive), or same phone
+  const primary = primaryCabanaId ? occ.find(c => c.id === primaryCabanaId) : occ[0];
+  const pName = (primary?.guest?.name || "").trim().toLowerCase();
+  const pPhone = (primary?.guest?.phone || "").replace(/[^0-9]/g, "");
+  const pGroup = primary?.guest?.groupId || "";
+
+  const preselected = new Set();
+  if (primary) {
+    preselected.add(primary.id);
+    occ.forEach(c => {
+      const cName = (c.guest.name || "").trim().toLowerCase();
+      const cPhone = (c.guest.phone || "").replace(/[^0-9]/g, "");
+      const cGroup = c.guest.groupId || "";
+      if ((pGroup && cGroup && pGroup === cGroup) ||
+          (pName && cName && pName === cName) ||
+          (pPhone && pPhone.length >= 7 && cPhone === pPhone)) {
+        preselected.add(c.id);
+      }
+    });
+  }
+
+  const defCurr = primary?.guest?.currency || "LKR";
+
+  openModal(`
+    <div class="flex justify-between items-center mb-2">
+      <h3 class="font-bold text-lg">🧾 Combined Multi-Room Single Bill</h3>
+      <button onclick="closeModal()" class="text-slate-400 font-bold text-lg">✕</button>
+    </div>
+    <p class="text-xs text-slate-500 mb-3">Tick all cabanas that this customer is paying for together. All stays & extra food/activity charges will merge into <strong>1 single bill</strong>.</p>
+
+    <div class="space-y-2 mb-3 max-h-44 overflow-y-auto pr-1" id="grp-cabana-list">
+      ${occ.map(c => {
+        const checked = preselected.has(c.id) ? "checked" : "";
+        const dueLKR = getCabanaNetDueLKR(c);
+        return `
+          <label class="flex items-center justify-between gap-2 border rounded-xl p-2.5 bg-slate-50 hover:border-teal-500 cursor-pointer text-xs">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <input type="checkbox" class="grp-cab-chk accent-teal-600 w-4 h-4 shrink-0" value="${c.id}" ${checked} onchange="updateGroupCheckoutPreview()" />
+              <div class="min-w-0">
+                <div class="font-bold text-slate-900 truncate">${c.name} — ${esc(c.guest.name)}</div>
+                <div class="text-[11px] text-slate-500">${c.guest.nights}N × ${fmtMoney(c.guest.rate, c.guest.currency)} (${esc(c.guest.mealPlan)}) ${(c.folio||[]).length > 0 ? `• +${c.folio.length} extra item(s)` : ''}</div>
+              </div>
+            </div>
+            <span class="font-black text-teal-700 shrink-0">${fmtMoney(dueLKR)}</span>
+          </label>
+        `;
+      }).join("")}
+    </div>
+
+    <div class="grid grid-cols-2 gap-2 text-xs mb-3">
+      <div>
+        <label class="font-bold text-slate-500">Customer / Payer Name *</label>
+        <input id="grp-payer-name" type="text" value="${esc(primary?.guest?.name || '')}" class="w-full border rounded-xl p-2 font-semibold mt-0.5" />
+      </div>
+      <div>
+        <label class="font-bold text-slate-500">Guest WhatsApp</label>
+        <input id="grp-payer-phone" type="tel" value="${esc(primary?.guest?.phone || '')}" placeholder="9477..." class="w-full border rounded-xl p-2 mt-0.5" />
+      </div>
+      <div>
+        <label class="font-bold text-slate-500">Bill Currency</label>
+        <select id="grp-curr" onchange="updateGroupCheckoutPreview()" class="w-full border rounded-xl p-2 font-bold mt-0.5">
+          <option value="LKR" ${defCurr==='LKR'?'selected':''}>LKR (Rs.)</option>
+          <option value="USD" ${defCurr==='USD'?'selected':''}>USD ($)</option>
+          <option value="EUR" ${defCurr==='EUR'?'selected':''}>EUR (€)</option>
+        </select>
+      </div>
+      <div>
+        <label class="font-bold text-slate-500">Payment Method</label>
+        <select id="grp-pay" class="w-full border rounded-xl p-2 font-bold mt-0.5">
+          <option value="Cash">💵 Cash</option>
+          <option value="Card">💳 Card</option>
+          <option value="Bank Transfer">🏦 Bank Transfer</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="grp-preview-box" class="bg-slate-900 text-white rounded-xl p-3 text-xs space-y-1.5 mb-4"></div>
+
+    <div class="flex justify-end gap-2">
+      <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-xs font-bold">Cancel</button>
+      <button type="button" onclick="confirmGroupCheckout()" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-extrabold">✅ Checkout & Generate Single Bill</button>
+    </div>
+  `);
+
+  updateGroupCheckoutPreview();
+}
+
+function getSelectedGroupCabanas() {
+  const chks = [...document.querySelectorAll(".grp-cab-chk:checked")];
+  const ids = chks.map(el => Number(el.value));
+  return state.cabanas.filter(c => ids.includes(c.id) && c.status === "occupied" && c.guest);
+}
+
+function updateGroupCheckoutPreview() {
+  const selected = getSelectedGroupCabanas();
+  const box = document.getElementById("grp-preview-box");
+  if (!box) return;
+  const curr = document.getElementById("grp-curr")?.value || "LKR";
+
+  if (selected.length === 0) {
+    box.innerHTML = `<div class="text-amber-300 text-center py-1">Select at least one cabana above to calculate combined total.</div>`;
+    return;
+  }
+
+  let grandLKR = 0;
+  const lines = [];
+  selected.forEach(c => {
+    const g = c.guest;
+    const roomLKR = toLKR(g.rate * g.nights, g.currency);
+    const folioLKR = (c.folio || []).reduce((s, f) => s + (Number(f.totalLKR) || 0), 0);
+    const advLKR = Number(g.advancePaidLKR) || 0;
+    const netLKR = roomLKR + folioLKR - advLKR;
+    grandLKR += netLKR;
+    lines.push(`<div class="flex justify-between text-slate-300">
+      <span>${c.name} (${g.nights}N • ${esc(g.mealPlan)}${folioLKR > 0 ? ' + Extras' : ''}${advLKR > 0 ? ' - Adv' : ''})</span>
+      <span class="font-semibold text-white">${fmtMoney(fromLKR(netLKR, curr), curr)}</span>
+    </div>`);
+  });
+  grandLKR = Math.max(0, grandLKR);
+
+  box.innerHTML = `
+    <div class="text-[11px] uppercase tracking-wider text-amber-400 font-bold mb-1">Combined Bill Preview (${selected.length} Room${selected.length > 1 ? 's' : ''})</div>
+    ${lines.join("")}
+    <div class="border-t border-slate-700 pt-2 mt-1 flex justify-between items-center text-sm font-black">
+      <span>GRAND TOTAL (${curr})</span>
+      <div class="text-right">
+        <div class="text-amber-400 text-base">${fmtMoney(fromLKR(grandLKR, curr), curr)}</div>
+        ${curr !== "LKR" ? `<div class="text-[10px] font-normal text-slate-400">${fmtMoney(grandLKR)}</div>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function confirmGroupCheckout() {
+  const selected = getSelectedGroupCabanas();
+  if (selected.length === 0) {
+    return toast("⚠️ Please select at least 1 cabana!");
+  }
+  const payerName = (document.getElementById("grp-payer-name")?.value || "").trim() || selected[0].guest.name;
+  const payerPhone = (document.getElementById("grp-payer-phone")?.value || "").trim() || selected.find(c => c.guest.phone)?.guest.phone || "";
+  const curr = document.getElementById("grp-curr")?.value || "LKR";
+  const pay = document.getElementById("grp-pay")?.value || "Cash";
+
+  const items = [];
+  let totalPax = 0;
+  selected.forEach(c => {
+    const g = c.guest;
+    totalPax += Number(g.pax) || 1;
+    const roomLKR = toLKR(g.rate * g.nights, g.currency);
+    items.push({
+      name: `${c.name} Stay (${g.nights}N • ${g.mealPlan})`,
+      qty: 1,
+      totalLKR: roomLKR,
+      included: false
+    });
+    (c.folio || []).forEach(f => {
+      items.push({
+        name: `${c.name}: ${f.desc}${f.guestNote ? ` (${f.guestNote})` : ""}`,
+        qty: f.qty || 1,
+        totalLKR: Number(f.totalLKR) || 0,
+        included: !!f.included
+      });
+    });
+    const advLKR = Number(g.advancePaidLKR) || 0;
+    if (advLKR > 0) {
+      items.push({
+        name: `${c.name} Less: Advance Deposit Paid`,
+        qty: 1,
+        totalLKR: -advLKR,
+        included: false
+      });
+    }
+  });
+
+  const totalLKR = Math.max(0, items.reduce((s, x) => s + x.totalLKR, 0));
+  const cabanaNames = selected.map(c => c.name).join(", ");
+
+  const inv = createInvoice({
+    customerName: payerName,
+    customerPhone: payerPhone,
+    cabanaName: cabanaNames,
+    partyType: `Group (${totalPax} pax)`,
+    billingPref: selected.length > 1 ? `Combined Single Bill (${selected.length} Rooms)` : (selected[0].guest.billingPref || "Single Bill"),
+    items,
+    subtotalLKR: totalLKR,
+    serviceChargeLKR: 0,
+    totalLKR,
+    currency: curr,
+    paymentMethod: pay
+  });
+
+  selected.forEach(c => {
+    c.status = "cleaning";
+    c.guest = null;
+    c.folio = [];
+  });
+
+  closeModal();
+  saveState();
+  showReceiptModal(inv.id);
+  toast(`✅ Single Combined Bill generated for ${cabanaNames}!`);
+}
+
 // ==================== 3. ADVANCE BOOKINGS & CALENDAR ====================
 function isRangeOverlap(aStart, aEnd, bStart, bEnd) {
   return aStart < bEnd && bStart < aEnd;
@@ -1720,19 +2078,23 @@ function renderBookings() {
       let label = "Free";
       let title = `${c.name} • ${dt} (Available)`;
 
+      let clickAction = `openNewBookingModal(${c.id}, '${dt}')`;
+
       if (c.status === "repair" && dt === todayISO()) {
         cellClass = "bg-orange-500 text-white font-bold";
         label = "Rep";
         title = `Under Repair: ${c.repairNote || 'Maintenance'}`;
+        clickAction = `openCabanaModal(${c.id})`;
       }
 
       if (c.status === "occupied" && c.guest) {
         const gStart = c.guest.checkInDate || todayISO();
-        const gEnd = addDaysISO(gStart, Number(c.guest.nights) || 1);
-        if (dt >= gStart && dt < gEnd) {
+        const gEnd = addDaysISO(gStart, Math.max(1, Number(c.guest.nights) || 1));
+        if ((dt >= gStart && dt < gEnd) || dt === todayISO()) {
           cellClass = "bg-teal-600 text-white font-bold";
           label = "In";
-          title = `In-House: ${c.guest.name}`;
+          title = `In-House: ${c.guest.name} (${c.guest.nights}N from ${gStart})`;
+          clickAction = `openCabanaModal(${c.id})`;
         }
       }
 
@@ -1741,9 +2103,10 @@ function renderBookings() {
         cellClass = "bg-indigo-600 text-white font-bold";
         label = "Res";
         title = `Reserved: ${bk.guestName} (${bk.checkIn} to ${bk.checkOut})`;
+        clickAction = `openNewBookingModal(${c.id}, '${dt}')`;
       }
 
-      calHTML += `<td onclick="openNewBookingModal(${c.id}, '${dt}')" title="${esc(title)}" class="p-1 text-center border-l cursor-pointer hover:opacity-80 ${cellClass}">${label}</td>`;
+      calHTML += `<td onclick="${clickAction}" title="${esc(title)}" class="p-1 text-center border-l cursor-pointer hover:opacity-80 ${cellClass}">${label}</td>`;
     });
     calHTML += `</tr>`;
   });
@@ -1782,10 +2145,15 @@ function openNewBookingModal(prefCabId = 1, prefDate = "") {
     <form onsubmit="submitAdvanceBooking(event)" class="space-y-3 text-sm">
       <div class="grid grid-cols-2 gap-2">
         <div class="col-span-2">
-          <label class="text-xs font-bold text-slate-500">Select Cabana (01 - 12)</label>
-          <select name="cabanaId" class="w-full border rounded-xl p-2 font-bold">
-            ${state.cabanas.map(c => `<option value="${c.id}" ${c.id===prefCabId?'selected':''}>${c.name}${c.status==='repair'?' (🔧 Under Repair)':''}</option>`).join("")}
-          </select>
+          <label class="text-xs font-bold text-slate-500 block mb-1">Select Cabana(s) — Tick 1 or more rooms for the same customer</label>
+          <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-32 overflow-y-auto p-1 border rounded-xl bg-slate-50">
+            ${state.cabanas.map(c => `
+              <label class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-white border text-xs font-bold cursor-pointer hover:border-indigo-400">
+                <input type="checkbox" name="cabanaIds" value="${c.id}" ${c.id===prefCabId?'checked':''} class="accent-indigo-600 w-3.5 h-3.5" />
+                <span class="truncate">${c.name}${c.status==='repair'?' 🔧':''}</span>
+              </label>
+            `).join("")}
+          </div>
         </div>
         <div>
           <label class="text-xs font-bold text-slate-500">Check-In Date</label>
@@ -1846,46 +2214,62 @@ function openNewBookingModal(prefCabId = 1, prefDate = "") {
 function submitAdvanceBooking(e) {
   e.preventDefault();
   const fd = new FormData(e.target);
-  const cabanaId = Number(fd.get("cabanaId"));
+  const cabanaIds = fd.getAll("cabanaIds").map(Number);
+  if (cabanaIds.length === 0) return toast("⚠️ Please select at least 1 cabana!");
   const checkIn = fd.get("checkIn");
   const checkOut = fd.get("checkOut");
   if (checkOut <= checkIn) return toast("⚠️ Check-Out must be after Check-In date!");
 
-  const conflict = state.bookings.find(b => b.status === "confirmed" && b.cabanaId === cabanaId && isRangeOverlap(checkIn, checkOut, b.checkIn, b.checkOut));
-  if (conflict) {
-    return toast(`⚠️ Cabana ${String(cabanaId).padStart(2, "0")} already reserved by ${conflict.guestName} (${conflict.checkIn} to ${conflict.checkOut})!`);
+  for (const cabanaId of cabanaIds) {
+    const cab = state.cabanas.find(c => c.id === cabanaId);
+    if (cab && cab.status === "occupied" && cab.guest) {
+      const gStart = cab.guest.checkInDate || todayISO();
+      const gEnd = addDaysISO(gStart, Math.max(1, Number(cab.guest.nights) || 1));
+      if (isRangeOverlap(checkIn, checkOut, gStart, gEnd)) {
+        return toast(`⚠️ ${cab.name} is occupied by ${cab.guest.name} until ${gEnd}!`);
+      }
+    }
+    const conflict = state.bookings.find(b => b.status === "confirmed" && b.cabanaId === cabanaId && isRangeOverlap(checkIn, checkOut, b.checkIn, b.checkOut));
+    if (conflict) {
+      return toast(`⚠️ Cabana ${String(cabanaId).padStart(2, "0")} already reserved by ${conflict.guestName} (${conflict.checkIn} to ${conflict.checkOut})!`);
+    }
   }
 
   const nights = diffDays(checkIn, checkOut);
   const advancePaidLKR = Number(fd.get("advancePaidLKR")) || 0;
   const guestName = fd.get("guestName").trim();
+  const groupId = cabanaIds.length > 1 ? "grp_" + Date.now() : "";
 
-  state.bookings.push({
-    id: "bk_" + Date.now(),
-    cabanaId,
-    checkIn,
-    checkOut,
-    nights,
-    guestName,
-    phone: fd.get("phone").trim(),
-    country: fd.get("country").trim(),
-    partyType: fd.get("partyType"),
-    pax: Number(fd.get("pax")) || 1,
-    mealPlan: fd.get("mealPlan"),
-    rate: Number(fd.get("rate")) || 0,
-    currency: fd.get("currency"),
-    advancePaidLKR,
-    status: "confirmed"
+  cabanaIds.forEach((cabanaId, idx) => {
+    state.bookings.push({
+      id: "bk_" + Date.now() + "_" + cabanaId,
+      cabanaId,
+      checkIn,
+      checkOut,
+      nights,
+      guestName,
+      phone: fd.get("phone").trim(),
+      country: fd.get("country").trim(),
+      partyType: fd.get("partyType"),
+      pax: Number(fd.get("pax")) || 1,
+      mealPlan: fd.get("mealPlan"),
+      rate: Number(fd.get("rate")) || 0,
+      currency: fd.get("currency"),
+      advancePaidLKR: idx === 0 ? advancePaidLKR : 0,
+      groupId,
+      status: "confirmed"
+    });
   });
 
   if (advancePaidLKR > 0) {
+    const cabListLabel = cabanaIds.map(id => `Cabana ${String(id).padStart(2, "0")}`).join(", ");
     createInvoice({
       customerName: guestName,
       customerPhone: fd.get("phone").trim(),
-      cabanaName: `Cabana ${String(cabanaId).padStart(2, "0")} (Advance)`,
+      cabanaName: `${cabListLabel} (Advance)`,
       partyType: `${fd.get("partyType")}`,
       billingPref: "Advance Deposit",
-      items: [{ name: `Advance Deposit • Cabana ${String(cabanaId).padStart(2, "0")} (${checkIn} to ${checkOut})`, qty: 1, totalLKR: advancePaidLKR, included: false }],
+      items: [{ name: `Advance Deposit • ${cabListLabel} (${checkIn} to ${checkOut})`, qty: 1, totalLKR: advancePaidLKR, included: false }],
       subtotalLKR: advancePaidLKR,
       serviceChargeLKR: 0,
       totalLKR: advancePaidLKR,
@@ -1896,7 +2280,7 @@ function submitAdvanceBooking(e) {
 
   closeModal();
   saveState();
-  toast("✅ Advance Booking Saved!");
+  toast(`✅ Advance Booking Saved (${cabanaIds.length} room${cabanaIds.length > 1 ? 's' : ''})!`);
 }
 
 function convertBookingToCheckIn(bkId) {
@@ -1924,7 +2308,8 @@ function convertBookingToCheckIn(bkId) {
     currency: bk.currency,
     nights: bk.nights,
     checkInDate: todayISO(),
-    advancePaidLKR: bk.advancePaidLKR || 0
+    advancePaidLKR: bk.advancePaidLKR || 0,
+    groupId: bk.groupId || ""
   };
   bk.status = "checked-in";
   saveState();
@@ -2133,7 +2518,7 @@ function saveMenuItem(e) {
   toast("✅ Menu Item Added!");
 }
 
-// ==================== 5. INVOICES & 1-TAP WHATSAPP BILL ====================
+// ==================== 5. INVOICES, VISUAL BILL IMAGE & WHATSAPP SHARE ====================
 function createInvoice(data) {
   const year = new Date().getFullYear();
   const billNo = `SE-${year}-${state.invoiceSeq++}`;
@@ -2147,6 +2532,368 @@ function createInvoice(data) {
   };
   state.invoices.unshift(inv);
   return inv;
+}
+
+function wrapCanvasText(ctx, text, maxWidth) {
+  const words = String(text || "").split(/\s+/);
+  const lines = [];
+  let line = "";
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const test = line ? line + " " + word : word;
+    if (ctx.measureText(test).width <= maxWidth) {
+      line = test;
+    } else {
+      if (line) lines.push(line);
+      line = word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.length ? lines : [""];
+}
+
+function renderReceiptToCanvas(inv) {
+  const W = 1080;
+  const padX = 72;
+  const contentW = W - padX * 2;
+  const fontBase = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+  // Helper canvas to measure wrapped text heights
+  const mCanvas = document.createElement("canvas");
+  const mCtx = mCanvas.getContext("2d");
+
+  const metaFont = `28px ${fontBase}`;
+  const itemFont = `29px ${fontBase}`;
+  const leftMetaMax = 530;
+  const rightMetaMax = 370;
+  const descMax = 650;
+
+  mCtx.font = metaFont;
+  const unitText = `${inv.cabanaName || ""}${inv.billingPref ? " (" + inv.billingPref + ")" : ""}`;
+  const leftRows = [
+    { label: "Bill No: ", value: inv.billNo || "" },
+    { label: "Guest: ", value: inv.customerName || "" },
+    { label: "Unit: ", value: unitText }
+  ];
+  const rightRows = [
+    { label: "Date: ", value: inv.date || "" },
+    { label: "Time: ", value: inv.time || "" },
+    { label: "Paid via: ", value: inv.paymentMethod || "" }
+  ];
+
+  const measureMetaSide = (rows, maxW) => {
+    const out = [];
+    rows.forEach(r => {
+      mCtx.font = `700 ${metaFont}`;
+      const lw = mCtx.measureText(r.label).width;
+      mCtx.font = `400 ${metaFont}`;
+      const valLines = wrapCanvasText(mCtx, r.value, Math.max(120, maxW - lw));
+      out.push({ label: r.label, lines: valLines });
+    });
+    return out;
+  };
+
+  const leftMeasured = measureMetaSide(leftRows, leftMetaMax);
+  const rightMeasured = measureMetaSide(rightRows, rightMetaMax);
+  const leftLinesCount = leftMeasured.reduce((s, r) => s + r.lines.length, 0);
+  const rightLinesCount = rightMeasured.reduce((s, r) => s + r.lines.length, 0);
+  const metaHeight = Math.max(leftLinesCount, rightLinesCount) * 42;
+
+  mCtx.font = `400 ${itemFont}`;
+  const measuredItems = (inv.items || []).map(it => {
+    const descStr = `${it.name || ""}${it.included ? " (Included)" : ""}`;
+    const lines = wrapCanvasText(mCtx, descStr, descMax);
+    const amtStr = fmtMoney(fromLKR(it.totalLKR, inv.currency), inv.currency);
+    return { lines, amtStr, included: !!it.included };
+  });
+
+  const itemsHeight = measuredItems.reduce((s, it) => s + Math.max(1, it.lines.length) * 42 + 18, 0);
+  const scHeight = inv.serviceChargeLKR > 0 ? 60 : 0;
+  const lkrEqHeight = inv.currency !== "LKR" ? 40 : 0;
+
+  // Compute total height dynamically
+  const H = 96   // top pad
+    + 58         // SANDY EDGE
+    + 40         // tagline
+    + 36         // address
+    + 36         // phones
+    + 34         // divider gap
+    + metaHeight
+    + 42         // divider gap
+    + 54         // table header
+    + itemsHeight
+    + scHeight
+    + 32         // divider gap
+    + 64         // TOTAL PAID
+    + lkrEqHeight
+    + 44         // footer divider gap
+    + 56         // footer text
+    + 64;        // bottom pad
+
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+
+  // Background white card
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle top accent bar
+  const grad = ctx.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0, "#0f172a");
+  grad.addColorStop(0.5, "#0d9488");
+  grad.addColorStop(1, "#f59e0b");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, 14);
+
+  let y = 94;
+
+  // Header
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#0f172a";
+  ctx.font = `900 54px ${fontBase}`;
+  ctx.fillText("SANDY EDGE", W / 2, y);
+
+  y += 46;
+  ctx.fillStyle = "#475569";
+  ctx.font = `500 26px ${fontBase}`;
+  ctx.fillText("Beachfront Restaurant, Rooms & Ocean Experiences", W / 2, y);
+
+  y += 38;
+  ctx.fillStyle = "#64748b";
+  ctx.font = `400 23px ${fontBase}`;
+  ctx.fillText("Kandakkuliya, Kudawa, Kalpitiya, Sri Lanka", W / 2, y);
+
+  y += 34;
+  ctx.fillText("+94 71 057 4295  •  +94 75 544 2211  •  +94 71 377 8138", W / 2, y);
+
+  // Header Divider
+  y += 34;
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(padX, y);
+  ctx.lineTo(W - padX, y);
+  ctx.stroke();
+
+  // Meta Two-Column Section
+  y += 48;
+  const metaStartY = y;
+
+  // Left Meta
+  let ly = metaStartY;
+  ctx.textAlign = "left";
+  leftMeasured.forEach(row => {
+    row.lines.forEach((ln, idx) => {
+      if (idx === 0) {
+        ctx.fillStyle = "#0f172a";
+        ctx.font = `700 ${metaFont}`;
+        ctx.fillText(row.label, padX, ly);
+        const lw = ctx.measureText(row.label).width;
+        ctx.fillStyle = "#1e293b";
+        ctx.font = `400 ${metaFont}`;
+        ctx.fillText(ln, padX + lw, ly);
+      } else {
+        ctx.fillStyle = "#1e293b";
+        ctx.font = `400 ${metaFont}`;
+        ctx.fillText(ln, padX, ly);
+      }
+      ly += 42;
+    });
+  });
+
+  // Right Meta
+  let ry = metaStartY;
+  rightMeasured.forEach(row => {
+    row.lines.forEach((ln, idx) => {
+      ctx.textAlign = "right";
+      if (idx === 0) {
+        ctx.fillStyle = "#1e293b";
+        ctx.font = `400 ${metaFont}`;
+        ctx.fillText(ln, W - padX, ry);
+        const vw = ctx.measureText(ln).width;
+        ctx.fillStyle = "#0f172a";
+        ctx.font = `700 ${metaFont}`;
+        ctx.fillText(row.label, W - padX - vw, ry);
+      } else {
+        ctx.fillStyle = "#1e293b";
+        ctx.font = `400 ${metaFont}`;
+        ctx.fillText(ln, W - padX, ry);
+      }
+      ry += 42;
+    });
+  });
+
+  y = Math.max(ly, ry) + 12;
+
+  // Table Top Divider
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(padX, y);
+  ctx.lineTo(W - padX, y);
+  ctx.stroke();
+
+  // Table Header
+  y += 44;
+  ctx.fillStyle = "#0f172a";
+  ctx.font = `700 28px ${fontBase}`;
+  ctx.textAlign = "left";
+  ctx.fillText("Description", padX, y);
+  ctx.textAlign = "right";
+  ctx.fillText("Amount", W - padX, y);
+
+  y += 20;
+  ctx.strokeStyle = "#cbd5e1";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(padX, y);
+  ctx.lineTo(W - padX, y);
+  ctx.stroke();
+
+  // Table Rows
+  y += 42;
+  measuredItems.forEach(it => {
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `500 ${itemFont}`;
+    ctx.fillText(it.amtStr, W - padX, y);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = it.included ? "#059669" : "#1e293b";
+    ctx.font = `400 ${itemFont}`;
+    it.lines.forEach((ln, idx) => {
+      ctx.fillText(ln, padX, y + idx * 42);
+    });
+    y += Math.max(1, it.lines.length) * 42 + 18;
+  });
+
+  if (inv.serviceChargeLKR > 0) {
+    ctx.strokeStyle = "#f1f5f9";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(padX, y - 24);
+    ctx.lineTo(W - padX, y - 24);
+    ctx.stroke();
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#334155";
+    ctx.font = `400 ${itemFont}`;
+    ctx.fillText("Service Charge (10%)", padX, y + 8);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `500 ${itemFont}`;
+    ctx.fillText(fmtMoney(fromLKR(inv.serviceChargeLKR, inv.currency), inv.currency), W - padX, y + 8);
+    y += 58;
+  }
+
+  // Divider before Total
+  y -= 6;
+  ctx.strokeStyle = "#cbd5e1";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(padX, y);
+  ctx.lineTo(W - padX, y);
+  ctx.stroke();
+
+  // TOTAL PAID Row
+  y += 54;
+  ctx.fillStyle = "#0f172a";
+  ctx.font = `900 38px ${fontBase}`;
+  ctx.textAlign = "left";
+  ctx.fillText(`TOTAL PAID (${inv.currency})`, padX, y);
+  ctx.textAlign = "right";
+  ctx.font = `900 40px ${fontBase}`;
+  ctx.fillText(fmtMoney(inv.totalInCurrency, inv.currency), W - padX, y);
+
+  if (inv.currency !== "LKR") {
+    y += 38;
+    ctx.fillStyle = "#64748b";
+    ctx.font = `500 24px ${fontBase}`;
+    ctx.textAlign = "right";
+    ctx.fillText(`LKR Equivalent: ${fmtMoney(inv.totalLKR)}`, W - padX, y);
+  }
+
+  // Footer Divider
+  y += 40;
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(padX, y);
+  ctx.lineTo(W - padX, y);
+  ctx.stroke();
+
+  // Footer Message
+  y += 48;
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#64748b";
+  ctx.font = `500 25px ${fontBase}`;
+  ctx.fillText("Thank you for staying & dining at Sandy Edge Kalpitiya! 🌊", W / 2, y);
+
+  return canvas;
+}
+
+function getReceiptPngBlob(inv) {
+  return new Promise((resolve, reject) => {
+    try {
+      const canvas = renderReceiptToCanvas(inv);
+      canvas.toBlob(blob => {
+        if (blob) resolve(blob);
+        else reject(new Error("Could not generate receipt image"));
+      }, "image/png", 1.0);
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+async function shareReceiptImage(invId) {
+  const inv = state.invoices.find(x => x.id === invId);
+  if (!inv) return;
+  try {
+    const blob = await getReceiptPngBlob(inv);
+    const filename = `SandyEdge_${inv.billNo}.png`;
+    const file = new File([blob], filename, { type: "image/png" });
+
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        files: [file],
+        title: `Sandy Edge Bill • ${inv.billNo}`
+      });
+      return;
+    }
+
+    // Fallback for desktop browsers that don't support native file sharing
+    triggerBlobDownload(blob, filename);
+    toast("📸 Bill image saved! Attach it in WhatsApp.");
+  } catch (err) {
+    if (err && err.name === "AbortError") return; // User closed share sheet
+    toast("⚠️ Share error: " + (err.message || err));
+  }
+}
+
+async function downloadReceiptImage(invId) {
+  const inv = state.invoices.find(x => x.id === invId);
+  if (!inv) return;
+  try {
+    const blob = await getReceiptPngBlob(inv);
+    triggerBlobDownload(blob, `SandyEdge_${inv.billNo}.png`);
+    toast(`📸 Saved SandyEdge_${inv.billNo}.png`);
+  } catch (err) {
+    toast("⚠️ Could not save image");
+  }
 }
 
 function buildWhatsAppBillURL(inv, customPhone = "") {
@@ -2203,7 +2950,7 @@ function renderInvoices() {
         <td class="p-3 text-xs font-semibold">${esc(i.paymentMethod)} (${esc(i.currency)})</td>
         <td class="p-3 text-right font-bold">${fmtMoney(i.totalInCurrency, i.currency)}<div class="text-[10px] text-slate-400">${fmtMoney(i.totalLKR)}</div></td>
         <td class="p-3 text-right whitespace-nowrap space-x-1">
-          <button onclick="sendWhatsAppBill('${i.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-xs font-bold" title="Send via WhatsApp">💬 WhatsApp</button>
+          <button onclick="shareReceiptImage('${i.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-xs font-bold" title="Share Receipt Photo to WhatsApp">📸 WhatsApp Bill</button>
           <button onclick="showReceiptModal('${i.id}')" class="bg-slate-900 text-white px-2.5 py-1 rounded-lg text-xs font-bold">View / Print</button>
           <button onclick="requireOwner(() => deleteInvoice('${i.id}'))" class="bg-rose-100 hover:bg-rose-200 text-rose-700 px-2 py-1 rounded-lg text-xs font-bold" title="Delete Invoice">🗑️</button>
         </td>
@@ -2253,16 +3000,20 @@ function showReceiptModal(invId) {
   document.getElementById("print-area").innerHTML = receiptHTML;
   openModal(`
     ${receiptHTML}
-    <div class="mt-4 pt-3 border-t space-y-2">
-      <div class="flex items-center gap-2">
-        <input id="wa-bill-phone" type="tel" value="${esc(i.customerPhone || '')}" placeholder="Guest WhatsApp (e.g. 94771234567)" class="border rounded-xl px-3 py-2 text-xs flex-1" />
-        <button onclick="sendWhatsAppBill('${i.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">💬 Send WhatsApp</button>
+    <div class="mt-4 pt-3 border-t space-y-2.5">
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="shareReceiptImage('${i.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2.5 rounded-xl text-xs font-extrabold shadow-sm">📸 Share Bill Image (WhatsApp)</button>
+        <button onclick="downloadReceiptImage('${i.id}')" class="bg-slate-900 hover:bg-slate-800 text-amber-400 px-3 py-2.5 rounded-xl text-xs font-bold">💾 Save Bill Photo</button>
       </div>
-      <div class="flex flex-wrap justify-between items-center gap-2">
+      <div class="flex items-center gap-2">
+        <input id="wa-bill-phone" type="tel" value="${esc(i.customerPhone || '')}" placeholder="Guest WhatsApp (for Text Bill)" class="border rounded-xl px-3 py-1.5 text-xs flex-1" />
+        <button onclick="sendWhatsAppBill('${i.id}')" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0">💬 Send Text</button>
+      </div>
+      <div class="flex flex-wrap justify-between items-center gap-2 pt-1">
         <button onclick="requireOwner(() => deleteInvoice('${i.id}', true))" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">🗑️ Delete Bill</button>
         <div class="flex gap-2">
           <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-xs font-bold">Close</button>
-          <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">🖨️ Print / Save PDF</button>
+          <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">🖨️ Print / PDF</button>
         </div>
       </div>
     </div>
@@ -2418,7 +3169,7 @@ function openAddStockItemModal() {
       </div>
       <input required name="name" placeholder="Item Name (e.g. Lux Bath Soap / Basmati Rice)" class="w-full border rounded-xl p-2" />
       <select name="category" class="w-full border rounded-xl p-2">
-        <option>Housekeeping</option><option>Kitchen</option><option>Seafood</option><option>Beverages</option><option>Maintenance</option><option>Other</option>
+        <option>Housekeeping</option><option>Kitchen</option><option>Seafood</option><option>Beverages</option><option>Maintenance</option><option>Office & Stationery</option><option>Other</option>
       </select>
       <div class="grid grid-cols-3 gap-2">
         <div>
@@ -2467,7 +3218,7 @@ function openEditStockItemModal(id) {
   const item = state.inventory.find(x => x.id === id);
   if (!item) return;
   pendingPhotoData = item.photo || "";
-  const cats = ["Housekeeping", "Kitchen", "Seafood", "Beverages", "Maintenance", "Other"];
+  const cats = ["Housekeeping", "Kitchen", "Seafood", "Beverages", "Maintenance", "Office & Stationery", "Other"];
   openModal(`
     <h3 class="font-bold text-lg mb-3">✏️ Edit Stock Item & Photo</h3>
     <form onsubmit="saveEditedStockItem(event, '${id}')" class="space-y-3 text-sm">
@@ -2710,9 +3461,9 @@ function openExpenseModal() {
       <input type="date" name="date" value="${todayISO()}" required class="w-full border rounded-xl p-2" />
       <select name="category" class="w-full border rounded-xl p-2">
         <option>Kitchen & Groceries</option><option>Seafood & Meat</option><option>Housekeeping & Soap</option>
-        <option>Laundry</option><option>Staff & Wages</option><option>Electricity / Water / Gas</option><option>Maintenance</option><option>Other</option>
+        <option>Laundry</option><option>Staff & Wages</option><option>Electricity / Water / Gas</option><option>Maintenance</option><option>Office & Stationery</option><option>Other</option>
       </select>
-      <input required name="desc" placeholder="Description (e.g. Fresh Fish Market)" class="w-full border rounded-xl p-2" />
+      <input required name="desc" placeholder="Description (e.g. A4 Paper, Pens, Printer Ink / Fish Market)" class="w-full border rounded-xl p-2" />
       <div class="grid grid-cols-3 gap-2">
         <input required type="number" step="0.01" name="amount" placeholder="Amount" class="border rounded-xl p-2" />
         <select name="currency" class="border rounded-xl p-2">
