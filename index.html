@@ -112,6 +112,13 @@
           <div class="text-[10px] opacity-80">ආදායම් වියදම් සහ ලාභය</div>
         </div>
       </button>
+
+      <button onclick="switchTab('zreport')" id="nav-zreport" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left transition tab-idle">
+        <div>
+          <div class="font-semibold text-sm flex items-center gap-1.5">📋 Z Reports (EOD/EOM/EOY) <span id="nav-z-lock-icon" class="text-amber-400 hidden">🔒</span></div>
+          <div class="text-[10px] opacity-80">දින / මාසික / වාර්ෂික අවසන් වාර්තා</div>
+        </div>
+      </button>
     </nav>
 
     <!-- Cloud Sync, Owner PIN & Share Footer -->
@@ -177,6 +184,7 @@
           <button onclick="switchTab('pos')" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-xl text-sm font-semibold">+ New POS Bill</button>
           <button onclick="switchTab('cashbook')" class="bg-amber-500 hover:bg-amber-600 text-slate-900 px-4 py-2 rounded-xl text-sm font-semibold">+ Add Expense</button>
           <button onclick="switchTab('inventory')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">📦 Stock & Photos</button>
+          <button onclick="switchTab('zreport')" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">📋 Z Report</button>
         </div>
 
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" id="dash-kpis"></div>
@@ -459,6 +467,72 @@
         </div>
       </section>
 
+      <!-- 9. Z REPORTS (END OF DAY / MONTH / YEAR) -->
+      <section id="view-zreport" class="hidden space-y-4">
+        <div id="zr-locked-banner" class="hidden bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3 shadow-sm">
+          <div class="text-4xl">🔒</div>
+          <h3 class="font-bold text-lg text-slate-900">Owner Access Required</h3>
+          <p class="text-xs text-slate-500 max-w-md mx-auto">End-of-Day, End-of-Month, and End-of-Year Z Reports contain total revenue, cash drawer balances, and net profit. Unlock with Owner PIN to view or close a period.</p>
+          <div class="pt-2">
+            <button onclick="openPinModal(() => renderZReport())" class="bg-slate-900 text-amber-400 px-5 py-2.5 rounded-xl text-xs font-bold">🔓 Unlock with Owner PIN</button>
+          </div>
+        </div>
+
+        <div id="zr-content" class="space-y-4">
+          <!-- Controls Bar -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+                <button onclick="setZReportMode('EOD')" id="zr-tab-EOD" class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-slate-900 text-white">📅 End of Day</button>
+                <button onclick="setZReportMode('EOM')" id="zr-tab-EOM" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:bg-slate-200">🗓️ End of Month</button>
+                <button onclick="setZReportMode('EOY')" id="zr-tab-EOY" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:bg-slate-200">📆 End of Year</button>
+              </div>
+              <div class="flex items-center gap-2">
+                <input type="date" id="zr-date" onchange="renderZReport()" class="border rounded-xl px-3 py-1.5 text-xs sm:text-sm font-semibold" />
+                <input type="month" id="zr-month" onchange="renderZReport()" class="hidden border rounded-xl px-3 py-1.5 text-xs sm:text-sm font-semibold" />
+                <select id="zr-year" onchange="renderZReport()" class="hidden border rounded-xl px-3 py-1.5 text-xs sm:text-sm font-bold bg-white"></select>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2 pt-2 border-t">
+              <button onclick="saveZReportSnapshot()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-sm">🔒 Close & Save Z-Report</button>
+              <button onclick="shareZReportImage()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm">📸 Share Z-Report (WhatsApp)</button>
+              <button onclick="printCurrentZReport()" class="bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold">🖨️ Print / PDF</button>
+              <button onclick="exportZReportCSV()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 px-3.5 py-2 rounded-xl text-xs font-bold">📥 Export Excel / CSV</button>
+            </div>
+          </div>
+
+          <!-- Live Z Report Preview -->
+          <div id="zr-report-card" class="space-y-4"></div>
+
+          <!-- Saved Z Reports Archive -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="p-4 border-b flex items-center justify-between">
+              <div>
+                <h3 class="font-bold text-sm text-slate-900">🗂️ Saved Z-Report Archive (අවසන් කළ වාර්තා)</h3>
+                <p class="text-[11px] text-slate-500">Closed EOD, EOM, and EOY snapshots synced to Supabase Cloud.</p>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead class="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                  <tr>
+                    <th class="p-3">Z-No</th>
+                    <th class="p-3">Type & Period</th>
+                    <th class="p-3">Closed On</th>
+                    <th class="p-3 text-right">Sales</th>
+                    <th class="p-3 text-right">Expenses</th>
+                    <th class="p-3 text-right">Net Profit</th>
+                    <th class="p-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="zr-history-tbody" class="divide-y"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
     </main>
   </div>
 </div>
@@ -518,6 +592,7 @@ function createCleanState() {
     ownerPin: "",
     rates: { USD: 300, EUR: 325 },
     invoiceSeq: 1001,
+    zSeq: 101,
     cabanas,
     repairLogs: [],
     bookings: [],
@@ -542,7 +617,8 @@ function createCleanState() {
     stockLogs: [],
     linen: [],
     laundryLogs: [],
-    expenses: []
+    expenses: [],
+    zReports: []
   };
 }
 
@@ -587,7 +663,9 @@ function normalizeState(raw) {
     stockLogs: Array.isArray(raw.stockLogs) ? raw.stockLogs : [],
     linen: Array.isArray(raw.linen) ? raw.linen : [],
     laundryLogs: Array.isArray(raw.laundryLogs) ? raw.laundryLogs : [],
-    expenses: Array.isArray(raw.expenses) ? raw.expenses : []
+    expenses: Array.isArray(raw.expenses) ? raw.expenses : [],
+    zSeq: Number(raw.zSeq) || 101,
+    zReports: Array.isArray(raw.zReports) ? raw.zReports : []
   };
 }
 
@@ -1067,7 +1145,8 @@ function switchTab(tab) {
     invoices: "Invoices & WhatsApp Receipts",
     inventory: "Kitchen & Soap Stock",
     laundry: "Laundry & Linen Tracker",
-    cashbook: "Cashbook & Profit/Loss"
+    cashbook: "Cashbook & Profit/Loss",
+    zreport: "Z Reports (EOD • EOM • EOY)"
   };
   document.getElementById("page-title").textContent = titles[tab] || tab;
   Object.keys(titles).forEach(k => {
@@ -1113,6 +1192,8 @@ function renderAll() {
 
   const locked = !isOwnerAccess();
   document.getElementById("nav-lock-icon").classList.toggle("hidden", !locked);
+  const zLockEl = document.getElementById("nav-z-lock-icon");
+  if (zLockEl) zLockEl.classList.toggle("hidden", !locked);
   const sidePinBtn = document.getElementById("btn-owner-mode");
   const hdrPinBtn = document.getElementById("hdr-pin-badge");
   if (!state.ownerPin) {
@@ -1134,6 +1215,7 @@ function renderAll() {
   renderInventory();
   renderLaundry();
   renderCashbook();
+  renderZReport();
 }
 
 // ==================== 1. DASHBOARD ====================
@@ -1487,8 +1569,9 @@ function openCabanaModal(id) {
             <label class="text-xs font-bold text-slate-500">Meal Plan</label>
             <select name="mealPlan" class="w-full border rounded-xl p-2">
               <option value="RO">RO (Room Only)</option>
-              <option value="BB">BB (Bed & Breakfast)</option>
-              <option value="HB">HB (Half Board - B+D)</option>
+              <option value="BB">BB (Breakfast)</option>
+              <option value="Dinner">Dinner (Room + Dinner)</option>
+              <option value="HB">HB (Breakfast & Dinner)</option>
               <option value="FB">FB (Full Board - B+L+D)</option>
             </select>
           </div>
@@ -1762,10 +1845,11 @@ function openMultiCheckInModal() {
         <div>
           <label class="text-xs font-bold text-slate-500">Meal Plan</label>
           <select name="mealPlan" class="w-full border rounded-xl p-2">
-            <option value="RO">RO</option>
-            <option value="BB">BB</option>
-            <option value="HB">HB</option>
-            <option value="FB">FB</option>
+            <option value="RO">RO (Room Only)</option>
+            <option value="BB">BB (Breakfast)</option>
+            <option value="Dinner">Dinner (Room + Dinner)</option>
+            <option value="HB">HB (Breakfast & Dinner)</option>
+            <option value="FB">FB (Full Board)</option>
           </select>
         </div>
       </div>
@@ -2183,7 +2267,7 @@ function openNewBookingModal(prefCabId = 1, prefDate = "") {
         <div>
           <label class="text-xs font-bold text-slate-500">Meal Plan</label>
           <select name="mealPlan" class="w-full border rounded-xl p-2">
-            <option value="RO">RO</option><option value="BB">BB</option><option value="HB">HB</option><option value="FB">FB</option>
+            <option value="RO">RO (Room Only)</option><option value="BB">BB (Breakfast)</option><option value="Dinner">Dinner (Room + Dinner)</option><option value="HB">HB (Breakfast & Dinner)</option><option value="FB">FB (Full Board)</option>
           </select>
         </div>
       </div>
@@ -2351,7 +2435,8 @@ function renderPos() {
 
 function isMealIncluded(mealPlan, mealType) {
   if (!mealPlan || mealType === "none") return false;
-  if (mealPlan === "BB") return mealType === "breakfast";
+  if (mealPlan === "BB" || mealPlan === "Breakfast") return mealType === "breakfast";
+  if (mealPlan === "Dinner") return mealType === "dinner";
   if (mealPlan === "HB") return mealType === "breakfast" || mealType === "dinner";
   if (mealPlan === "FB") return mealType === "breakfast" || mealType === "lunch" || mealType === "dinner";
   return false;
@@ -2486,13 +2571,13 @@ function openAddMenuModal() {
     <form onsubmit="saveMenuItem(event)" class="space-y-3 text-sm">
       <input required name="name" placeholder="Item Name (e.g. Grilled Crab)" class="w-full border rounded-xl p-2" />
       <select name="category" class="w-full border rounded-xl p-2">
-        <option>Meals</option><option>Pizza</option><option>Seafood</option><option>Drinks</option><option>Experiences</option>
+        <option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Meals</option><option>Pizza</option><option>Seafood</option><option>Drinks</option><option>Experiences</option>
       </select>
       <select name="mealType" class="w-full border rounded-xl p-2">
         <option value="none">Not Part of Meal Plan (Always Extra)</option>
         <option value="breakfast">Breakfast Item (Free in BB/HB/FB)</option>
         <option value="lunch">Lunch Item (Free in FB)</option>
-        <option value="dinner">Dinner Item (Free in HB/FB)</option>
+        <option value="dinner">Dinner Item (Free in Dinner/HB/FB)</option>
       </select>
       <input required type="number" name="priceLKR" placeholder="Price in LKR (e.g. 2500)" class="w-full border rounded-xl p-2" />
       <div class="flex justify-end gap-2">
@@ -3460,7 +3545,7 @@ function openExpenseModal() {
     <form onsubmit="submitExpense(event)" class="space-y-3 text-sm">
       <input type="date" name="date" value="${todayISO()}" required class="w-full border rounded-xl p-2" />
       <select name="category" class="w-full border rounded-xl p-2">
-        <option>Kitchen & Groceries</option><option>Seafood & Meat</option><option>Housekeeping & Soap</option>
+        <option>Kitchen & Groceries</option><option>Breakfast</option><option>Dinner</option><option>Seafood & Meat</option><option>Housekeeping & Soap</option>
         <option>Laundry</option><option>Staff & Wages</option><option>Electricity / Water / Gas</option><option>Maintenance</option><option>Office & Stationery</option><option>Other</option>
       </select>
       <input required name="desc" placeholder="Description (e.g. A4 Paper, Pens, Printer Ink / Fish Market)" class="w-full border rounded-xl p-2" />
@@ -3499,6 +3584,672 @@ function submitExpense(e) {
   closeModal();
   saveState();
   toast("✅ Expense Recorded!");
+}
+
+// ==================== 9. Z REPORTS (END OF DAY / MONTH / YEAR) ====================
+let activeZMode = "EOD"; // EOD | EOM | EOY
+
+function setZReportMode(mode) {
+  activeZMode = mode;
+  ["EOD", "EOM", "EOY"].forEach(m => {
+    const btn = document.getElementById("zr-tab-" + m);
+    if (!btn) return;
+    if (m === mode) {
+      btn.className = "px-3 py-1.5 rounded-lg text-xs font-bold transition bg-slate-900 text-white";
+    } else {
+      btn.className = "px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:bg-slate-200";
+    }
+  });
+  const dEl = document.getElementById("zr-date");
+  const mEl = document.getElementById("zr-month");
+  const yEl = document.getElementById("zr-year");
+  if (dEl) dEl.classList.toggle("hidden", mode !== "EOD");
+  if (mEl) mEl.classList.toggle("hidden", mode !== "EOM");
+  if (yEl) yEl.classList.toggle("hidden", mode !== "EOY");
+  renderZReport();
+}
+
+function populateZYearOptions() {
+  const yEl = document.getElementById("zr-year");
+  if (!yEl) return;
+  const curY = Number(todayISO().slice(0, 4)) || new Date().getFullYear();
+  const years = new Set([curY, curY - 1, curY + 1]);
+  (state.invoices || []).forEach(i => { if (i.date && i.date.length >= 4) years.add(Number(i.date.slice(0, 4))); });
+  (state.expenses || []).forEach(e => { if (e.date && e.date.length >= 4) years.add(Number(e.date.slice(0, 4))); });
+  (state.zReports || []).forEach(z => { if (z.periodValue && z.periodValue.length >= 4) years.add(Number(z.periodValue.slice(0, 4))); });
+  const sorted = [...years].filter(y => !isNaN(y) && y > 2000).sort((a, b) => b - a);
+  const prevVal = yEl.value || String(curY);
+  yEl.innerHTML = sorted.map(y => `<option value="${y}">Year ${y}</option>`).join("");
+  if (sorted.includes(Number(prevVal))) yEl.value = prevVal;
+  else yEl.value = String(curY);
+}
+
+function getZPeriodLabel(mode, periodVal) {
+  if (mode === "EOD") return `End of Day • ${periodVal}`;
+  if (mode === "EOM") {
+    const [y, m] = String(periodVal).split("-");
+    const names = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const mName = names[(Number(m) || 1) - 1] || m;
+    return `End of Month • ${mName} ${y}`;
+  }
+  return `End of Year • ${periodVal}`;
+}
+
+function computeZReportData(mode, periodVal) {
+  const matchDate = (dt) => {
+    if (!dt) return false;
+    if (mode === "EOD") return dt === periodVal;
+    if (mode === "EOM") return dt.startsWith(periodVal);
+    return dt.startsWith(periodVal);
+  };
+
+  const invs = (state.invoices || []).filter(i => matchDate(i.date));
+  const exps = (state.expenses || []).filter(e => matchDate(e.date));
+  const reps = (state.repairLogs || []).filter(r => matchDate(r.date));
+
+  const grossSalesLKR = invs.reduce((s, i) => s + (Number(i.totalLKR) || 0), 0);
+  const serviceChargeLKR = invs.reduce((s, i) => s + (Number(i.serviceChargeLKR) || 0), 0);
+  const totalExpensesLKR = exps.reduce((s, e) => s + (Number(e.amountLKR) || 0), 0);
+  const netProfitLKR = grossSalesLKR - totalExpensesLKR;
+
+  // Sales by source
+  let cabanaSalesLKR = 0, posSalesLKR = 0, advanceSalesLKR = 0;
+  invs.forEach(i => {
+    const bp = String(i.billingPref || "").toLowerCase();
+    const cn = String(i.cabanaName || "").toLowerCase();
+    if (bp.includes("advance") || cn.includes("(advance)")) {
+      advanceSalesLKR += Number(i.totalLKR) || 0;
+    } else if (cn.includes("restaurant") || bp.includes("direct pos")) {
+      posSalesLKR += Number(i.totalLKR) || 0;
+    } else {
+      cabanaSalesLKR += Number(i.totalLKR) || 0;
+    }
+  });
+
+  // Payment method reconciliation
+  const methods = ["Cash", "Card", "Bank Transfer"];
+  const byMethod = {};
+  methods.forEach(m => {
+    const sales = invs.filter(i => i.paymentMethod === m).reduce((s, i) => s + (Number(i.totalLKR) || 0), 0);
+    const expenses = exps.filter(e => e.paymentMethod === m).reduce((s, e) => s + (Number(e.amountLKR) || 0), 0);
+    byMethod[m] = { salesLKR: sales, expensesLKR: expenses, netLKR: sales - expenses };
+  });
+
+  // Sales by currency
+  const currencies = ["LKR", "USD", "EUR"];
+  const byCurrency = {};
+  currencies.forEach(curr => {
+    const filtered = invs.filter(i => (i.currency || "LKR") === curr);
+    byCurrency[curr] = {
+      count: filtered.length,
+      origTotal: +(filtered.reduce((s, i) => s + (Number(i.totalInCurrency) || 0), 0)).toFixed(2),
+      lkrTotal: filtered.reduce((s, i) => s + (Number(i.totalLKR) || 0), 0)
+    };
+  });
+
+  // Expenses by category
+  const expByCatMap = {};
+  exps.forEach(e => {
+    const cat = e.category || "Other";
+    expByCatMap[cat] = (expByCatMap[cat] || 0) + (Number(e.amountLKR) || 0);
+  });
+  const expByCat = Object.entries(expByCatMap)
+    .map(([category, amountLKR]) => ({ category, amountLKR }))
+    .sort((a, b) => b.amountLKR - a.amountLKR);
+
+  // Bill range
+  const billNos = invs.map(i => i.billNo).filter(Boolean);
+  const firstBill = billNos.length ? billNos[billNos.length - 1] : "—";
+  const lastBill = billNos.length ? billNos[0] : "—";
+
+  // Sub-period breakdown (Daily rows for EOM, Monthly rows for EOY)
+  const breakdownRows = [];
+  if (mode === "EOM") {
+    const daySet = new Set([...invs.map(i => i.date), ...exps.map(e => e.date)]);
+    [...daySet].sort().forEach(dt => {
+      const dInvs = invs.filter(i => i.date === dt);
+      const dExps = exps.filter(e => e.date === dt);
+      const sLKR = dInvs.reduce((s, i) => s + (Number(i.totalLKR) || 0), 0);
+      const eLKR = dExps.reduce((s, e) => s + (Number(e.amountLKR) || 0), 0);
+      breakdownRows.push({ label: dt, bills: dInvs.length, salesLKR: sLKR, expensesLKR: eLKR, netLKR: sLKR - eLKR });
+    });
+  } else if (mode === "EOY") {
+    const mNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    for (let m = 1; m <= 12; m++) {
+      const ym = `${periodVal}-${String(m).padStart(2, "0")}`;
+      const mInvs = invs.filter(i => i.date && i.date.startsWith(ym));
+      const mExps = exps.filter(e => e.date && e.date.startsWith(ym));
+      const sLKR = mInvs.reduce((s, i) => s + (Number(i.totalLKR) || 0), 0);
+      const eLKR = mExps.reduce((s, e) => s + (Number(e.amountLKR) || 0), 0);
+      breakdownRows.push({ label: `${mNames[m - 1]} ${periodVal}`, bills: mInvs.length, salesLKR: sLKR, expensesLKR: eLKR, netLKR: sLKR - eLKR });
+    }
+  }
+
+  return {
+    mode,
+    periodValue: periodVal,
+    periodLabel: getZPeriodLabel(mode, periodVal),
+    generatedAt: `${todayISO()} ${nowTime()}`,
+    invoiceCount: invs.length,
+    expenseCount: exps.length,
+    repairLogCount: reps.length,
+    firstBill,
+    lastBill,
+    grossSalesLKR,
+    serviceChargeLKR,
+    totalExpensesLKR,
+    netProfitLKR,
+    netCashDrawerLKR: byMethod["Cash"].netLKR,
+    cabanaSalesLKR,
+    posSalesLKR,
+    advanceSalesLKR,
+    byMethod,
+    byCurrency,
+    expByCat,
+    breakdownRows,
+    occNow: state.cabanas.filter(c => c.status === "occupied").length,
+    repairNow: state.cabanas.filter(c => c.status === "repair").length
+  };
+}
+
+function getActiveZReportData() {
+  const dEl = document.getElementById("zr-date");
+  const mEl = document.getElementById("zr-month");
+  const yEl = document.getElementById("zr-year");
+  const today = todayISO();
+  if (dEl && !dEl.value) dEl.value = today;
+  if (mEl && !mEl.value) mEl.value = today.slice(0, 7);
+  populateZYearOptions();
+
+  const periodVal = activeZMode === "EOD"
+    ? (dEl?.value || today)
+    : activeZMode === "EOM"
+    ? (mEl?.value || today.slice(0, 7))
+    : (yEl?.value || today.slice(0, 4));
+  return computeZReportData(activeZMode, periodVal);
+}
+
+function buildZReportPrintableHTML(zr, zNoLabel = "LIVE PREVIEW") {
+  const methodRows = ["Cash", "Card", "Bank Transfer"].map(m => {
+    const row = zr.byMethod[m] || { salesLKR: 0, expensesLKR: 0, netLKR: 0 };
+    return `<tr class="border-b">
+      <td class="py-1.5 font-semibold">${m}</td>
+      <td class="py-1.5 text-right text-emerald-700">${fmtMoney(row.salesLKR)}</td>
+      <td class="py-1.5 text-right text-rose-600">-${fmtMoney(row.expensesLKR)}</td>
+      <td class="py-1.5 text-right font-bold">${fmtMoney(row.netLKR)}</td>
+    </tr>`;
+  }).join("");
+
+  const currRows = ["LKR", "USD", "EUR"].map(curr => {
+    const c = zr.byCurrency[curr] || { count: 0, origTotal: 0, lkrTotal: 0 };
+    return `<tr class="border-b">
+      <td class="py-1 font-semibold">${curr} (${c.count} bills)</td>
+      <td class="py-1 text-right">${fmtMoney(c.origTotal, curr)}</td>
+      <td class="py-1 text-right font-semibold">${fmtMoney(c.lkrTotal)}</td>
+    </tr>`;
+  }).join("");
+
+  const expRows = (zr.expByCat || []).length === 0
+    ? `<tr><td colspan="2" class="py-2 text-center text-slate-400">No expenses recorded in this period.</td></tr>`
+    : zr.expByCat.map(ec => `<tr class="border-b">
+        <td class="py-1">${esc(ec.category)}</td>
+        <td class="py-1 text-right font-semibold text-rose-600">${fmtMoney(ec.amountLKR)}</td>
+      </tr>`).join("");
+
+  const subTable = (zr.breakdownRows || []).length > 0 ? `
+    <div class="mt-4">
+      <div class="font-bold text-xs uppercase text-slate-700 mb-1.5 border-b pb-1">${zr.mode === 'EOM' ? 'Daily Breakdown' : 'Monthly Breakdown'}</div>
+      <table class="w-full text-[11px]">
+        <thead><tr class="border-b text-slate-500"><th class="py-1 text-left">Period</th><th class="py-1 text-center">Bills</th><th class="py-1 text-right">Sales</th><th class="py-1 text-right">Expenses</th><th class="py-1 text-right">Net</th></tr></thead>
+        <tbody>
+          ${zr.breakdownRows.map(r => `<tr class="border-b">
+            <td class="py-1 font-medium">${esc(r.label)}</td>
+            <td class="py-1 text-center">${r.bills}</td>
+            <td class="py-1 text-right text-emerald-700">${fmtMoney(r.salesLKR)}</td>
+            <td class="py-1 text-right text-rose-600">${fmtMoney(r.expensesLKR)}</td>
+            <td class="py-1 text-right font-bold">${fmtMoney(r.netLKR)}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>` : "";
+
+  return `
+    <div class="text-center border-b pb-3 mb-3">
+      <h2 class="text-xl font-black tracking-wide">SANDY EDGE • KALPITIYA</h2>
+      <p class="text-xs font-bold text-teal-700 uppercase tracking-wider mt-0.5">OFFICIAL Z REPORT — ${esc(zr.periodLabel)}</p>
+      <p class="text-[11px] text-slate-500">Kandakkuliya, Kudawa, Kalpitiya, Sri Lanka • ${esc(zNoLabel)}</p>
+      <p class="text-[10px] text-slate-400">Generated: ${esc(zr.generatedAt)} • Bills: ${zr.invoiceCount} (${esc(zr.firstBill)} → ${esc(zr.lastBill)})</p>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-4">
+      <div class="border rounded-xl p-2.5 bg-emerald-50">
+        <div class="text-emerald-700 font-semibold">Gross Sales</div>
+        <div class="font-black text-base text-emerald-900">${fmtMoney(zr.grossSalesLKR)}</div>
+      </div>
+      <div class="border rounded-xl p-2.5 bg-rose-50">
+        <div class="text-rose-700 font-semibold">Total Expenses</div>
+        <div class="font-black text-base text-rose-900">${fmtMoney(zr.totalExpensesLKR)}</div>
+      </div>
+      <div class="border rounded-xl p-2.5 bg-slate-900 text-white">
+        <div class="text-amber-400 font-semibold">Net Profit</div>
+        <div class="font-black text-base">${fmtMoney(zr.netProfitLKR)}</div>
+      </div>
+      <div class="border rounded-xl p-2.5 bg-amber-50">
+        <div class="text-amber-800 font-semibold">Net Cash in Drawer</div>
+        <div class="font-black text-base text-amber-950">${fmtMoney(zr.netCashDrawerLKR)}</div>
+      </div>
+    </div>
+
+    <div class="grid sm:grid-cols-2 gap-4 text-xs mb-3">
+      <div>
+        <div class="font-bold uppercase text-slate-700 mb-1.5 border-b pb-1">Sales by Source</div>
+        <div class="space-y-1">
+          <div class="flex justify-between"><span>🏖️ Cabana Stays & Checkouts</span><strong>${fmtMoney(zr.cabanaSalesLKR)}</strong></div>
+          <div class="flex justify-between"><span>🍽️ Restaurant & Direct POS</span><strong>${fmtMoney(zr.posSalesLKR)}</strong></div>
+          <div class="flex justify-between"><span>📅 Advance Deposits</span><strong>${fmtMoney(zr.advanceSalesLKR)}</strong></div>
+          <div class="flex justify-between text-slate-500 border-t pt-1"><span>Includes Service Charge (10%)</span><span>${fmtMoney(zr.serviceChargeLKR)}</span></div>
+        </div>
+      </div>
+      <div>
+        <div class="font-bold uppercase text-slate-700 mb-1.5 border-b pb-1">Sales by Currency</div>
+        <table class="w-full text-xs">
+          <tbody>${currRows}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="text-xs mb-3">
+      <div class="font-bold uppercase text-slate-700 mb-1.5 border-b pb-1">Payment Method Reconciliation</div>
+      <table class="w-full text-xs">
+        <thead><tr class="border-b text-slate-500"><th class="py-1 text-left">Method</th><th class="py-1 text-right">Sales In</th><th class="py-1 text-right">Expenses Out</th><th class="py-1 text-right">Net Balance</th></tr></thead>
+        <tbody>${methodRows}</tbody>
+      </table>
+    </div>
+
+    <div class="text-xs mb-2">
+      <div class="font-bold uppercase text-slate-700 mb-1.5 border-b pb-1">Expenses by Category (${zr.expenseCount} entries)</div>
+      <table class="w-full text-xs">
+        <tbody>${expRows}</tbody>
+      </table>
+    </div>
+
+    ${subTable}
+
+    <p class="text-center text-[10px] text-slate-400 mt-4 pt-2 border-t">Sandy Edge Kalpitiya • Resort ERP Z-Report • 1 USD = Rs.${state.rates.USD} | 1 EUR = Rs.${state.rates.EUR}</p>
+  `;
+}
+
+function renderZReport() {
+  const locked = !isOwnerAccess();
+  const lockBanner = document.getElementById("zr-locked-banner");
+  const contentEl = document.getElementById("zr-content");
+  if (!lockBanner || !contentEl) return;
+  lockBanner.classList.toggle("hidden", !locked);
+  contentEl.classList.toggle("hidden", locked);
+  if (locked) return;
+
+  const zr = getActiveZReportData();
+  const existingSaved = (state.zReports || []).find(z => z.mode === zr.mode && z.periodValue === zr.periodValue);
+  const statusTag = existingSaved
+    ? `<span class="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full text-[11px] font-bold">✅ Closed as ${esc(existingSaved.zNo)}</span>`
+    : `<span class="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full text-[11px] font-bold">● Live Open Period</span>`;
+
+  document.getElementById("zr-report-card").innerHTML = `
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6">
+      <div class="flex flex-wrap justify-between items-center gap-2 mb-4 pb-3 border-b">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-teal-700">${zr.mode} Z-REPORT</span>
+          <h3 class="text-lg font-black text-slate-900">${esc(zr.periodLabel)}</h3>
+        </div>
+        ${statusTag}
+      </div>
+      ${buildZReportPrintableHTML(zr, existingSaved ? existingSaved.zNo : "LIVE PREVIEW")}
+    </div>
+  `;
+
+  // Render Saved Z-Reports Archive
+  const hist = state.zReports || [];
+  document.getElementById("zr-history-tbody").innerHTML = hist.length === 0
+    ? `<tr><td colspan="7" class="p-6 text-center text-slate-400 text-xs">No Z-Reports closed yet. Click <strong>🔒 Close & Save Z-Report</strong> above at the end of the day, month, or year.</td></tr>`
+    : hist.map(z => `<tr class="hover:bg-slate-50">
+        <td class="p-3 font-mono font-bold text-purple-700">${esc(z.zNo)}</td>
+        <td class="p-3"><div class="font-bold text-xs">${esc(z.periodLabel)}</div><div class="text-[10px] text-slate-500">${z.invoiceCount} bills • ${z.expenseCount} expenses</div></td>
+        <td class="p-3 text-xs text-slate-500">${esc(z.generatedAt)}</td>
+        <td class="p-3 text-right font-bold text-emerald-700">${fmtMoney(z.grossSalesLKR)}</td>
+        <td class="p-3 text-right font-semibold text-rose-600">${fmtMoney(z.totalExpensesLKR)}</td>
+        <td class="p-3 text-right font-black ${z.netProfitLKR >= 0 ? 'text-slate-900' : 'text-rose-600'}">${fmtMoney(z.netProfitLKR)}</td>
+        <td class="p-3 text-right whitespace-nowrap space-x-1">
+          <button onclick="shareZReportImage('${z.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1 rounded-lg text-xs font-bold" title="Share WhatsApp Image">📸</button>
+          <button onclick="viewSavedZReport('${z.id}')" class="bg-slate-900 text-white px-2.5 py-1 rounded-lg text-xs font-bold">View</button>
+          <button onclick="requireOwner(() => deleteZReport('${z.id}'))" class="bg-rose-100 hover:bg-rose-200 text-rose-700 px-2 py-1 rounded-lg text-xs font-bold" title="Delete">🗑️</button>
+        </td>
+      </tr>`).join("");
+}
+
+function saveZReportSnapshot() {
+  requireOwner(() => {
+    const zr = getActiveZReportData();
+    const zNo = `Z-${zr.mode}-${state.zSeq++}`;
+    const record = {
+      id: "zr_" + Date.now(),
+      zNo,
+      ...zr
+    };
+    state.zReports.unshift(record);
+    saveState();
+    toast(`✅ Saved ${zNo} (${zr.periodLabel})!`);
+  });
+}
+
+function viewSavedZReport(id) {
+  const z = (state.zReports || []).find(x => x.id === id);
+  if (!z) return;
+  const html = buildZReportPrintableHTML(z, z.zNo);
+  document.getElementById("print-area").innerHTML = html;
+  openModal(`
+    ${html}
+    <div class="mt-4 pt-3 border-t flex flex-wrap justify-between gap-2">
+      <button onclick="shareZReportImage('${z.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold">📸 Share WhatsApp Image</button>
+      <div class="flex gap-2">
+        <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-xs font-bold">Close</button>
+        <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">🖨️ Print / PDF</button>
+      </div>
+    </div>
+  `);
+}
+
+function deleteZReport(id) {
+  const z = (state.zReports || []).find(x => x.id === id);
+  if (!z) return;
+  if (!confirm(`Delete saved Z-Report ${z.zNo} (${z.periodLabel}) from archive? (Your invoices & expenses will NOT be affected.)`)) return;
+  state.zReports = state.zReports.filter(x => x.id !== id);
+  saveState();
+  toast(`🗑️ Deleted ${z.zNo}`);
+}
+
+function printCurrentZReport() {
+  requireOwner(() => {
+    const zr = getActiveZReportData();
+    const existingSaved = (state.zReports || []).find(z => z.mode === zr.mode && z.periodValue === zr.periodValue);
+    document.getElementById("print-area").innerHTML = buildZReportPrintableHTML(zr, existingSaved ? existingSaved.zNo : "LIVE Z-REPORT");
+    window.print();
+  });
+}
+
+function exportZReportCSV() {
+  requireOwner(() => {
+    const zr = getActiveZReportData();
+    const rows = [
+      ["SANDY EDGE KALPITIYA - Z REPORT", zr.periodLabel],
+      ["Generated At", zr.generatedAt],
+      ["Total Invoices", zr.invoiceCount],
+      ["Bill Range", `${zr.firstBill} to ${zr.lastBill}`],
+      [],
+      ["SUMMARY", "Amount (LKR)"],
+      ["Gross Sales", zr.grossSalesLKR],
+      ["Total Expenses", zr.totalExpensesLKR],
+      ["Net Profit / Loss", zr.netProfitLKR],
+      ["Net Cash in Drawer", zr.netCashDrawerLKR],
+      ["Service Charge (10%) Included", zr.serviceChargeLKR],
+      [],
+      ["SALES BY SOURCE", "Amount (LKR)"],
+      ["Cabana Stays & Checkouts", zr.cabanaSalesLKR],
+      ["Restaurant & Direct POS", zr.posSalesLKR],
+      ["Advance Deposits", zr.advanceSalesLKR],
+      [],
+      ["PAYMENT METHOD RECONCILIATION", "Sales In (LKR)", "Expenses Out (LKR)", "Net Balance (LKR)"],
+      ...["Cash", "Card", "Bank Transfer"].map(m => [m, zr.byMethod[m].salesLKR, zr.byMethod[m].expensesLKR, zr.byMethod[m].netLKR]),
+      [],
+      ["SALES BY CURRENCY", "Bill Count", "Original Total", "LKR Equivalent"],
+      ...["LKR", "USD", "EUR"].map(c => [c, zr.byCurrency[c].count, zr.byCurrency[c].origTotal, zr.byCurrency[c].lkrTotal]),
+      [],
+      ["EXPENSES BY CATEGORY", "Amount (LKR)"],
+      ...(zr.expByCat.length ? zr.expByCat.map(e => [e.category, e.amountLKR]) : [["None", 0]])
+    ];
+    if (zr.breakdownRows && zr.breakdownRows.length > 0) {
+      rows.push([], [zr.mode === "EOM" ? "DAILY BREAKDOWN" : "MONTHLY BREAKDOWN", "Bills", "Sales (LKR)", "Expenses (LKR)", "Net (LKR)"]);
+      zr.breakdownRows.forEach(r => rows.push([r.label, r.bills, r.salesLKR, r.expensesLKR, r.netLKR]));
+    }
+    downloadCSV(`SandyEdge_ZReport_${zr.mode}_${zr.periodValue}.csv`, rows);
+  });
+}
+
+function renderZReportToCanvas(zr, zNoLabel = "Z-REPORT") {
+  const W = 1080;
+  const padX = 72;
+  const fontBase = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  const expCats = (zr.expByCat || []).slice(0, 10);
+  const subRows = (zr.breakdownRows || []).filter(r => r.bills > 0 || r.salesLKR > 0 || r.expensesLKR > 0).slice(0, 15);
+
+  const H = 100
+    + 170 // header
+    + 220 // 2x2 KPI cards
+    + 220 // Sales by source
+    + 230 // Payment method table
+    + 190 // Currency breakdown
+    + (80 + Math.max(1, expCats.length) * 44) // Expenses by category
+    + (subRows.length > 0 ? 100 + subRows.length * 40 : 0)
+    + 110; // footer
+
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+
+  const grad = ctx.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0, "#0f172a");
+  grad.addColorStop(0.5, "#0d9488");
+  grad.addColorStop(1, "#f59e0b");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, 16);
+
+  let y = 92;
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#0f172a";
+  ctx.font = `900 50px ${fontBase}`;
+  ctx.fillText("SANDY EDGE • KALPITIYA", W / 2, y);
+
+  y += 46;
+  ctx.fillStyle = "#0d9488";
+  ctx.font = `800 30px ${fontBase}`;
+  ctx.fillText(`Z REPORT — ${zr.periodLabel.toUpperCase()}`, W / 2, y);
+
+  y += 38;
+  ctx.fillStyle = "#64748b";
+  ctx.font = `500 22px ${fontBase}`;
+  ctx.fillText(`${zNoLabel}  •  Generated: ${zr.generatedAt}  •  Bills: ${zr.invoiceCount} (${zr.firstBill} → ${zr.lastBill})`, W / 2, y);
+
+  y += 36;
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(W - padX, y); ctx.stroke();
+
+  // 2x2 KPI Boxes
+  y += 28;
+  const boxW = (W - padX * 2 - 24) / 2;
+  const boxH = 88;
+  const kpis = [
+    { label: "GROSS SALES", val: fmtMoney(zr.grossSalesLKR), bg: "#ecfdf5", fg: "#065f46", sub: "#059669" },
+    { label: "TOTAL EXPENSES", val: fmtMoney(zr.totalExpensesLKR), bg: "#fff1f2", fg: "#9f1239", sub: "#e11d48" },
+    { label: "NET PROFIT / LOSS", val: fmtMoney(zr.netProfitLKR), bg: "#0f172a", fg: zr.netProfitLKR >= 0 ? "#34d399" : "#fb7185", sub: "#fbbf24" },
+    { label: "NET CASH IN DRAWER", val: fmtMoney(zr.netCashDrawerLKR), bg: "#fffbeb", fg: "#78350f", sub: "#b45309" }
+  ];
+  kpis.forEach((k, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const bx = padX + col * (boxW + 24);
+    const by = y + row * (boxH + 18);
+    ctx.fillStyle = k.bg;
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.strokeRect(bx, by, boxW, boxH);
+    ctx.textAlign = "left";
+    ctx.fillStyle = k.sub;
+    ctx.font = `700 20px ${fontBase}`;
+    ctx.fillText(k.label, bx + 22, by + 32);
+    ctx.fillStyle = k.fg;
+    ctx.font = `900 34px ${fontBase}`;
+    ctx.fillText(k.val, bx + 22, by + 72);
+  });
+  y += boxH * 2 + 48;
+
+  const drawSectionHeader = (title) => {
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `800 25px ${fontBase}`;
+    ctx.fillText(title, padX, y);
+    y += 14;
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(W - padX, y); ctx.stroke();
+    y += 38;
+  };
+
+  // Sales by Source
+  drawSectionHeader("SALES BY SOURCE");
+  const sources = [
+    ["Cabana Stays & Checkouts", fmtMoney(zr.cabanaSalesLKR)],
+    ["Restaurant & Direct POS", fmtMoney(zr.posSalesLKR)],
+    ["Advance Deposits", fmtMoney(zr.advanceSalesLKR)],
+    ["Includes Service Charge (10%)", fmtMoney(zr.serviceChargeLKR)]
+  ];
+  sources.forEach(([lbl, val], idx) => {
+    ctx.textAlign = "left";
+    ctx.fillStyle = idx === 3 ? "#64748b" : "#1e293b";
+    ctx.font = `${idx === 3 ? '400' : '600'} 25px ${fontBase}`;
+    ctx.fillText(lbl, padX, y);
+    ctx.textAlign = "right";
+    ctx.fillStyle = idx === 3 ? "#64748b" : "#0f172a";
+    ctx.font = `700 25px ${fontBase}`;
+    ctx.fillText(val, W - padX, y);
+    y += 40;
+  });
+  y += 18;
+
+  // Payment Method Reconciliation
+  drawSectionHeader("PAYMENT METHOD RECONCILIATION (SALES / EXP / NET)");
+  ["Cash", "Card", "Bank Transfer"].forEach(m => {
+    const r = zr.byMethod[m] || { salesLKR: 0, expensesLKR: 0, netLKR: 0 };
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `700 25px ${fontBase}`;
+    ctx.fillText(m, padX, y);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#059669";
+    ctx.font = `600 23px ${fontBase}`;
+    ctx.fillText(`+${fmtMoney(r.salesLKR)}`, padX + 460, y);
+    ctx.fillStyle = "#e11d48";
+    ctx.fillText(`-${fmtMoney(r.expensesLKR)}`, padX + 690, y);
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `800 25px ${fontBase}`;
+    ctx.fillText(fmtMoney(r.netLKR), W - padX, y);
+    y += 44;
+  });
+  y += 18;
+
+  // Currency Summary
+  drawSectionHeader("SALES BY BILLING CURRENCY");
+  ["LKR", "USD", "EUR"].forEach(curr => {
+    const c = zr.byCurrency[curr] || { count: 0, origTotal: 0, lkrTotal: 0 };
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#1e293b";
+    ctx.font = `600 24px ${fontBase}`;
+    ctx.fillText(`${curr} (${c.count} bills)`, padX, y);
+    ctx.textAlign = "right";
+    ctx.fillText(fmtMoney(c.origTotal, curr), padX + 640, y);
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `700 24px ${fontBase}`;
+    ctx.fillText(fmtMoney(c.lkrTotal), W - padX, y);
+    y += 40;
+  });
+  y += 18;
+
+  // Expenses by Category
+  drawSectionHeader(`EXPENSES BY CATEGORY (${zr.expenseCount} ENTRIES)`);
+  if (expCats.length === 0) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#64748b";
+    ctx.font = `400 24px ${fontBase}`;
+    ctx.fillText("No expenses recorded in this period.", padX, y);
+    y += 44;
+  } else {
+    expCats.forEach(ec => {
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#1e293b";
+      ctx.font = `500 24px ${fontBase}`;
+      ctx.fillText(ec.category, padX, y);
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#e11d48";
+      ctx.font = `700 24px ${fontBase}`;
+      ctx.fillText(fmtMoney(ec.amountLKR), W - padX, y);
+      y += 42;
+    });
+  }
+
+  // Optional Daily/Monthly breakdown
+  if (subRows.length > 0) {
+    y += 18;
+    drawSectionHeader(zr.mode === "EOM" ? "DAILY SUMMARY" : "MONTHLY SUMMARY");
+    subRows.forEach(r => {
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#1e293b";
+      ctx.font = `600 22px ${fontBase}`;
+      ctx.fillText(`${r.label} (${r.bills})`, padX, y);
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#059669";
+      ctx.fillText(fmtMoney(r.salesLKR), padX + 520, y);
+      ctx.fillStyle = "#e11d48";
+      ctx.fillText(`-${fmtMoney(r.expensesLKR)}`, padX + 730, y);
+      ctx.fillStyle = "#0f172a";
+      ctx.font = `700 22px ${fontBase}`;
+      ctx.fillText(fmtMoney(r.netLKR), W - padX, y);
+      y += 38;
+    });
+  }
+
+  // Footer
+  y += 26;
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(W - padX, y); ctx.stroke();
+  y += 42;
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#64748b";
+  ctx.font = `500 22px ${fontBase}`;
+  ctx.fillText("Sandy Edge Kalpitiya • Official Resort ERP Z-Report", W / 2, y);
+
+  return canvas;
+}
+
+async function shareZReportImage(savedId = null) {
+  if (!isOwnerAccess()) {
+    openPinModal(() => shareZReportImage(savedId));
+    return;
+  }
+  const zr = savedId
+    ? (state.zReports || []).find(x => x.id === savedId)
+    : getActiveZReportData();
+  if (!zr) return;
+  const labelNo = zr.zNo || `LIVE-${zr.mode}`;
+  try {
+    const canvas = renderZReportToCanvas(zr, labelNo);
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(b => b ? resolve(b) : reject(new Error("Could not generate Z-Report image")), "image/png", 1.0);
+    });
+    const filename = `SandyEdge_ZReport_${zr.mode}_${zr.periodValue}.png`;
+    const file = new File([blob], filename, { type: "image/png" });
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: `Sandy Edge Z-Report • ${zr.periodLabel}` });
+      return;
+    }
+    triggerBlobDownload(blob, filename);
+    toast("📸 Z-Report image saved! Share it on WhatsApp.");
+  } catch (err) {
+    if (err && err.name === "AbortError") return;
+    toast("⚠️ Share error: " + (err.message || err));
+  }
 }
 
 // ==================== SETTINGS MODALS ====================
