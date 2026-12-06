@@ -1624,15 +1624,19 @@ function openCabanaModal(id) {
     </div>
 
     <div class="bg-slate-50 rounded-xl p-3 text-xs space-y-1.5 mb-3 border">
-      <div class="flex justify-between font-bold">
+      <div class="flex justify-between items-center font-bold gap-2">
         <span>Room Stay (${g.nights} nights × ${fmtMoney(g.rate, g.currency)})</span>
-        <span>${fmtMoney(roomTotalLKR)}</span>
+        <span class="flex items-center gap-1.5 shrink-0">
+          <span>${fmtMoney(roomTotalLKR)}</span>
+          <button onclick="openEditCabanaStayModal(${c.id})" class="bg-amber-100 hover:bg-amber-200 text-amber-900 px-2 py-0.5 rounded-lg text-[10px] font-bold" title="Edit Room Rate / Nights / Guest">✏️ Edit</button>
+        </span>
       </div>
       ${(c.folio || []).length === 0 ? `<div class="text-slate-400">No extra Restaurant/Experience charges yet.</div>` :
-        c.folio.map((f, idx) => `<div class="flex justify-between items-center border-t pt-1 gap-2">
-          <span>${esc(f.desc)} ${f.guestNote ? `<em class="text-indigo-600">(${esc(f.guestNote)})</em>` : ''} ${f.included ? '<span class="text-emerald-600 font-bold">[Included]</span>' : ''}</span>
-          <span class="flex items-center gap-1.5 shrink-0">
+        c.folio.map((f, idx) => `<div class="flex justify-between items-center border-t pt-1.5 gap-2">
+          <span class="min-w-0">${esc(f.desc)} ${f.guestNote ? `<em class="text-indigo-600">(${esc(f.guestNote)})</em>` : ''} ${f.included ? '<span class="text-emerald-600 font-bold">[Included]</span>' : ''}</span>
+          <span class="flex items-center gap-1 shrink-0">
             <span class="font-semibold">${fmtMoney(f.totalLKR)}</span>
+            <button onclick="openEditFolioItemModal(${c.id}, ${idx})" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-bold" title="Edit price / item">✏️</button>
             <button onclick="removeFolioItem(${c.id}, ${idx})" class="text-rose-500 hover:text-rose-700 font-bold text-xs px-1" title="Remove item">✕</button>
           </span>
         </div>`).join("")}
@@ -1643,6 +1647,9 @@ function openCabanaModal(id) {
       <div class="flex justify-between border-t-2 pt-2 text-sm font-black text-slate-900">
         <span>Balance Due (Checkout)</span>
         <span>${fmtMoney(grandLKR)} / ${fmtMoney(fromLKR(grandLKR, "USD"), "USD")}</span>
+      </div>
+      <div class="pt-1.5 border-t flex justify-end">
+        <button onclick="openAddCustomFolioModal(${c.id})" class="text-[11px] bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 px-2.5 py-1 rounded-lg font-bold">+ Add Custom Charge / Discount</button>
       </div>
     </div>
 
@@ -1722,6 +1729,203 @@ function removeFolioItem(cabanaId, idx) {
   saveState();
   openCabanaModal(cabanaId);
   toast("🗑️ Item removed from cabana bill");
+}
+
+function openEditCabanaStayModal(cabanaId) {
+  const c = state.cabanas.find(x => x.id === cabanaId);
+  if (!c || !c.guest) return;
+  const g = c.guest;
+  openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="font-bold text-lg">✏️ Edit Stay • ${c.name}</h3>
+      <button onclick="openCabanaModal(${c.id})" class="text-slate-400 font-bold text-lg">✕</button>
+    </div>
+    <form onsubmit="submitEditCabanaStay(event, ${c.id})" class="space-y-3 text-sm">
+      <div class="grid grid-cols-2 gap-2">
+        <div class="col-span-2">
+          <label class="text-xs font-bold text-slate-500">Guest Full Name *</label>
+          <input required name="name" value="${esc(g.name)}" class="w-full border rounded-xl p-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">WhatsApp / Phone</label>
+          <input name="phone" value="${esc(g.phone || '')}" class="w-full border rounded-xl p-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">Country</label>
+          <input name="country" value="${esc(g.country || '')}" class="w-full border rounded-xl p-2 mt-0.5" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs font-bold text-slate-500">Booking Type</label>
+          <select name="partyType" class="w-full border rounded-xl p-2 mt-0.5">
+            ${["Solo","Couple","Friends","Family"].map(t => `<option value="${t}" ${g.partyType===t?'selected':''}>${t}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">Guests (Pax)</label>
+          <input type="number" name="pax" value="${Number(g.pax)||1}" min="1" class="w-full border rounded-xl p-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">Meal Plan</label>
+          <select name="mealPlan" class="w-full border rounded-xl p-2 mt-0.5">
+            <option value="RO" ${g.mealPlan==='RO'?'selected':''}>RO (Room Only)</option>
+            <option value="BB" ${g.mealPlan==='BB'?'selected':''}>BB (Breakfast)</option>
+            <option value="Dinner" ${g.mealPlan==='Dinner'?'selected':''}>Dinner (Room + Dinner)</option>
+            <option value="HB" ${g.mealPlan==='HB'?'selected':''}>HB (Breakfast & Dinner)</option>
+            <option value="FB" ${g.mealPlan==='FB'?'selected':''}>FB (Full Board)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">Check-In Date</label>
+          <input type="date" name="checkInDate" value="${esc(g.checkInDate || todayISO())}" class="w-full border rounded-xl p-2 mt-0.5" />
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="text-xs font-bold text-slate-500">Rate / Night</label>
+          <input type="number" name="rate" value="${g.rate}" min="0" step="0.01" required class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">Currency</label>
+          <select name="currency" class="w-full border rounded-xl p-2 mt-0.5 font-bold">
+            <option value="USD" ${g.currency==='USD'?'selected':''}>USD ($)</option>
+            <option value="LKR" ${g.currency==='LKR'?'selected':''}>LKR (Rs.)</option>
+            <option value="EUR" ${g.currency==='EUR'?'selected':''}>EUR (€)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500">Nights</label>
+          <input type="number" name="nights" value="${g.nights}" min="1" required class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
+        </div>
+      </div>
+      <div>
+        <label class="text-xs font-bold text-slate-500">Advance Deposit Paid (LKR)</label>
+        <input type="number" name="advancePaidLKR" value="${Number(g.advancePaidLKR)||0}" min="0" class="w-full border rounded-xl p-2 mt-0.5" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="openCabanaModal(${c.id})" class="px-4 py-2 rounded-xl bg-slate-200 font-bold">Back</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold">✅ Save Stay Changes</button>
+      </div>
+    </form>
+  `);
+}
+
+function submitEditCabanaStay(e, cabanaId) {
+  e.preventDefault();
+  const c = state.cabanas.find(x => x.id === cabanaId);
+  if (!c || !c.guest) return;
+  const fd = new FormData(e.target);
+  c.guest.name = fd.get("name").trim();
+  c.guest.phone = fd.get("phone").trim();
+  c.guest.country = fd.get("country").trim();
+  c.guest.partyType = fd.get("partyType");
+  c.guest.pax = Number(fd.get("pax")) || 1;
+  c.guest.mealPlan = fd.get("mealPlan");
+  c.guest.checkInDate = fd.get("checkInDate") || todayISO();
+  c.guest.rate = Number(fd.get("rate")) || 0;
+  c.guest.currency = fd.get("currency");
+  c.guest.nights = Math.max(1, Number(fd.get("nights")) || 1);
+  c.guest.advancePaidLKR = Math.max(0, Number(fd.get("advancePaidLKR")) || 0);
+  saveState();
+  openCabanaModal(cabanaId);
+  toast(`✅ ${c.name} stay details updated!`);
+}
+
+function openEditFolioItemModal(cabanaId, idx) {
+  const c = state.cabanas.find(x => x.id === cabanaId);
+  if (!c || !c.folio || !c.folio[idx]) return;
+  const f = c.folio[idx];
+  openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="font-bold text-lg">✏️ Edit Charge • ${c.name}</h3>
+      <button onclick="openCabanaModal(${c.id})" class="text-slate-400 font-bold text-lg">✕</button>
+    </div>
+    <form onsubmit="submitEditFolioItem(event, ${c.id}, ${idx})" class="space-y-3 text-sm">
+      <div>
+        <label class="text-xs font-bold text-slate-500">Item Description *</label>
+        <input required name="desc" value="${esc(f.desc)}" class="w-full border rounded-xl p-2 mt-0.5" />
+      </div>
+      <div>
+        <label class="text-xs font-bold text-slate-500">Price / Amount in LKR (use minus e.g. -1000 for discount)</label>
+        <input required type="number" step="1" name="totalLKR" value="${Number(f.totalLKR)||0}" class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
+      </div>
+      <div>
+        <label class="text-xs font-bold text-slate-500">Guest / Friend Note (Optional)</label>
+        <input name="guestNote" value="${esc(f.guestNote || '')}" placeholder="e.g. Friend Name" class="w-full border rounded-xl p-2 mt-0.5" />
+      </div>
+      <label class="flex items-center gap-2 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl cursor-pointer">
+        <input type="checkbox" name="included" ${f.included ? 'checked' : ''} class="accent-emerald-600 w-4 h-4" />
+        <span>Included in Meal Plan (Sets charge to Rs. 0)</span>
+      </label>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="openCabanaModal(${c.id})" class="px-4 py-2 rounded-xl bg-slate-200 font-bold">Back</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold">✅ Save Price</button>
+      </div>
+    </form>
+  `);
+}
+
+function submitEditFolioItem(e, cabanaId, idx) {
+  e.preventDefault();
+  const c = state.cabanas.find(x => x.id === cabanaId);
+  if (!c || !c.folio || !c.folio[idx]) return;
+  const fd = new FormData(e.target);
+  const inc = fd.get("included") === "on";
+  c.folio[idx].desc = fd.get("desc").trim();
+  c.folio[idx].guestNote = fd.get("guestNote").trim();
+  c.folio[idx].included = inc;
+  c.folio[idx].totalLKR = inc ? 0 : Math.round(Number(fd.get("totalLKR")) || 0);
+  saveState();
+  openCabanaModal(cabanaId);
+  toast("✅ Cabana bill item updated!");
+}
+
+function openAddCustomFolioModal(cabanaId) {
+  const c = state.cabanas.find(x => x.id === cabanaId);
+  if (!c) return;
+  openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="font-bold text-lg">+ Add Charge / Discount • ${c.name}</h3>
+      <button onclick="openCabanaModal(${c.id})" class="text-slate-400 font-bold text-lg">✕</button>
+    </div>
+    <form onsubmit="submitAddCustomFolio(event, ${c.id})" class="space-y-3 text-sm">
+      <div>
+        <label class="text-xs font-bold text-slate-500">Description *</label>
+        <input required name="desc" placeholder="e.g. Extra Bed / Airport Drop / Special Discount" class="w-full border rounded-xl p-2 mt-0.5" />
+      </div>
+      <div>
+        <label class="text-xs font-bold text-slate-500">Amount in LKR (use minus e.g. -2000 for Discount)</label>
+        <input required type="number" step="1" name="totalLKR" placeholder="e.g. 2500 or -1500" class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
+      </div>
+      <div>
+        <label class="text-xs font-bold text-slate-500">Note (Optional)</label>
+        <input name="guestNote" placeholder="Optional note" class="w-full border rounded-xl p-2 mt-0.5" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="openCabanaModal(${c.id})" class="px-4 py-2 rounded-xl bg-slate-200 font-bold">Back</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold">✅ Add to Bill</button>
+      </div>
+    </form>
+  `);
+}
+
+function submitAddCustomFolio(e, cabanaId) {
+  e.preventDefault();
+  const c = state.cabanas.find(x => x.id === cabanaId);
+  if (!c) return;
+  const fd = new FormData(e.target);
+  c.folio.push({
+    date: todayISO(),
+    desc: fd.get("desc").trim(),
+    qty: 1,
+    included: false,
+    totalLKR: Math.round(Number(fd.get("totalLKR")) || 0),
+    guestNote: fd.get("guestNote").trim()
+  });
+  saveState();
+  openCabanaModal(cabanaId);
+  toast("✅ Added to cabana bill!");
 }
 
 function submitCheckIn(e, id) {
@@ -3037,6 +3241,7 @@ function renderInvoices() {
         <td class="p-3 text-right whitespace-nowrap space-x-1">
           <button onclick="shareReceiptImage('${i.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-xs font-bold" title="Share Receipt Photo to WhatsApp">📸 WhatsApp Bill</button>
           <button onclick="showReceiptModal('${i.id}')" class="bg-slate-900 text-white px-2.5 py-1 rounded-lg text-xs font-bold">View / Print</button>
+          <button onclick="requireOwner(() => openEditInvoiceModal('${i.id}'))" class="bg-amber-100 hover:bg-amber-200 text-amber-900 px-2 py-1 rounded-lg text-xs font-bold" title="Edit Bill Prices & Items">✏️</button>
           <button onclick="requireOwner(() => deleteInvoice('${i.id}'))" class="bg-rose-100 hover:bg-rose-200 text-rose-700 px-2 py-1 rounded-lg text-xs font-bold" title="Delete Invoice">🗑️</button>
         </td>
       </tr>`).join("");
@@ -3095,14 +3300,206 @@ function showReceiptModal(invId) {
         <button onclick="sendWhatsAppBill('${i.id}')" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0">💬 Send Text</button>
       </div>
       <div class="flex flex-wrap justify-between items-center gap-2 pt-1">
-        <button onclick="requireOwner(() => deleteInvoice('${i.id}', true))" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">🗑️ Delete Bill</button>
+        <div class="flex gap-1.5">
+          <button onclick="requireOwner(() => openEditInvoiceModal('${i.id}'))" class="px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold">✏️ Edit Bill</button>
+          <button onclick="requireOwner(() => deleteInvoice('${i.id}', true))" class="px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold" title="Delete Bill">🗑️</button>
+        </div>
         <div class="flex gap-2">
-          <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-xs font-bold">Close</button>
-          <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">🖨️ Print / PDF</button>
+          <button onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-slate-200 text-xs font-bold">Close</button>
+          <button onclick="window.print()" class="px-3.5 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">🖨️ Print / PDF</button>
         </div>
       </div>
     </div>
   `);
+}
+
+let editingInvDraftItems = [];
+
+function openEditInvoiceModal(invId) {
+  const inv = state.invoices.find(x => x.id === invId);
+  if (!inv) return;
+  editingInvDraftItems = (inv.items || []).map(it => ({
+    name: it.name || "",
+    qty: it.qty || 1,
+    totalLKR: Number(it.totalLKR) || 0,
+    included: !!it.included
+  }));
+
+  openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <div>
+        <h3 class="font-bold text-lg">✏️ Edit Main Bill • <span class="font-mono text-teal-700">${esc(inv.billNo)}</span></h3>
+        <p class="text-[11px] text-slate-500">Edit prices, quantities, add items or discounts — no need to cancel the bill.</p>
+      </div>
+      <button onclick="showReceiptModal('${inv.id}')" class="text-slate-400 font-bold text-lg">✕</button>
+    </div>
+
+    <div class="space-y-3 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="font-bold text-slate-500">Guest / Customer Name *</label>
+          <input id="ei-customer" type="text" value="${esc(inv.customerName)}" class="w-full border rounded-xl p-2 mt-0.5 font-semibold" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-500">Cabana / Unit</label>
+          <input id="ei-cabana" type="text" value="${esc(inv.cabanaName)}" class="w-full border rounded-xl p-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-500">Date</label>
+          <input id="ei-date" type="date" value="${esc(inv.date)}" class="w-full border rounded-xl p-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-500">WhatsApp Phone</label>
+          <input id="ei-phone" type="tel" value="${esc(inv.customerPhone || '')}" placeholder="9477..." class="w-full border rounded-xl p-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-500">Currency</label>
+          <select id="ei-curr" onchange="updateEditInvoicePreview()" class="w-full border rounded-xl p-2 mt-0.5 font-bold">
+            <option value="LKR" ${inv.currency==='LKR'?'selected':''}>LKR (Rs.)</option>
+            <option value="USD" ${inv.currency==='USD'?'selected':''}>USD ($)</option>
+            <option value="EUR" ${inv.currency==='EUR'?'selected':''}>EUR (€)</option>
+          </select>
+        </div>
+        <div>
+          <label class="font-bold text-slate-500">Payment Method</label>
+          <select id="ei-pay" class="w-full border rounded-xl p-2 mt-0.5 font-bold">
+            <option value="Cash" ${inv.paymentMethod==='Cash'?'selected':''}>💵 Cash</option>
+            <option value="Card" ${inv.paymentMethod==='Card'?'selected':''}>💳 Card</option>
+            <option value="Bank Transfer" ${inv.paymentMethod==='Bank Transfer'?'selected':''}>🏦 Bank Transfer</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="border-t pt-2.5">
+        <div class="flex justify-between items-center mb-2">
+          <label class="font-bold text-slate-700">Bill Items & Prices (LKR)</label>
+          <button type="button" onclick="addEditInvoiceRow()" class="bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 px-2.5 py-1 rounded-lg text-[11px] font-bold">+ Add Item / Discount</button>
+        </div>
+        <div id="ei-items-list" class="space-y-2 max-h-56 overflow-y-auto pr-1"></div>
+      </div>
+
+      <label class="flex items-center justify-between bg-slate-50 border rounded-xl px-3 py-2 cursor-pointer">
+        <span class="flex items-center gap-2 font-bold text-slate-700">
+          <input id="ei-sc" type="checkbox" ${inv.serviceChargeLKR > 0 ? 'checked' : ''} onchange="updateEditInvoicePreview()" class="accent-teal-600 w-4 h-4" />
+          Service Charge (10%)
+        </span>
+        <span id="ei-sc-val" class="font-mono font-bold text-slate-700">Rs. 0</span>
+      </label>
+
+      <div id="ei-total-box" class="bg-slate-900 text-white rounded-xl p-3 flex justify-between items-center">
+        <span class="font-bold">NEW BILL TOTAL</span>
+        <div class="text-right">
+          <div id="ei-total-curr" class="text-lg font-black text-amber-400">Rs. 0</div>
+          <div id="ei-total-lkr" class="text-[10px] text-slate-300">Rs. 0</div>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="showReceiptModal('${inv.id}')" class="px-4 py-2 rounded-xl bg-slate-200 font-bold">Cancel</button>
+        <button type="button" onclick="saveEditedInvoice('${inv.id}')" class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold">✅ Save Bill Changes</button>
+      </div>
+    </div>
+  `);
+
+  renderEditInvoiceRows();
+}
+
+function renderEditInvoiceRows() {
+  const el = document.getElementById("ei-items-list");
+  if (!el) return;
+  if (editingInvDraftItems.length === 0) {
+    el.innerHTML = `<div class="text-center text-slate-400 py-3">No items. Click <strong>+ Add Item / Discount</strong> above.</div>`;
+  } else {
+    el.innerHTML = editingInvDraftItems.map((it, idx) => `
+      <div class="bg-slate-50 border rounded-xl p-2 space-y-1.5">
+        <div class="flex items-center gap-1.5">
+          <input type="text" value="${esc(it.name)}" oninput="editingInvDraftItems[${idx}].name = this.value" placeholder="Item / Discount description" class="flex-1 border rounded-lg px-2 py-1.5 bg-white text-xs font-medium" />
+          <button type="button" onclick="removeEditInvoiceRow(${idx})" class="bg-rose-100 hover:bg-rose-200 text-rose-700 px-2 py-1.5 rounded-lg text-xs font-bold shrink-0" title="Remove row">✕</button>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <label class="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 cursor-pointer">
+            <input type="checkbox" ${it.included ? 'checked' : ''} onchange="toggleEditInvoiceRowInc(${idx}, this.checked)" class="accent-emerald-600" />
+            Included ($0)
+          </label>
+          <div class="flex items-center gap-1.5">
+            <span class="text-[11px] text-slate-500 font-semibold">LKR:</span>
+            <input type="number" step="1" value="${it.included ? 0 : it.totalLKR}" ${it.included ? 'disabled' : ''} oninput="editingInvDraftItems[${idx}].totalLKR = Math.round(Number(this.value) || 0); updateEditInvoicePreview();" class="w-28 border rounded-lg px-2 py-1 bg-white text-right font-bold text-xs ${it.included ? 'opacity-50' : ''}" />
+          </div>
+        </div>
+      </div>
+    `).join("");
+  }
+  updateEditInvoicePreview();
+}
+
+function addEditInvoiceRow() {
+  editingInvDraftItems.push({ name: "", qty: 1, totalLKR: 0, included: false });
+  renderEditInvoiceRows();
+}
+
+function removeEditInvoiceRow(idx) {
+  editingInvDraftItems.splice(idx, 1);
+  renderEditInvoiceRows();
+}
+
+function toggleEditInvoiceRowInc(idx, checked) {
+  editingInvDraftItems[idx].included = checked;
+  if (checked) editingInvDraftItems[idx].totalLKR = 0;
+  renderEditInvoiceRows();
+}
+
+function updateEditInvoicePreview() {
+  const subLKR = editingInvDraftItems.reduce((s, it) => s + (it.included ? 0 : (Number(it.totalLKR) || 0)), 0);
+  const scOn = document.getElementById("ei-sc")?.checked;
+  const scLKR = scOn ? Math.round(Math.max(0, subLKR) * 0.10) : 0;
+  const totLKR = Math.max(0, subLKR + scLKR);
+  const curr = document.getElementById("ei-curr")?.value || "LKR";
+
+  const scEl = document.getElementById("ei-sc-val");
+  const cEl = document.getElementById("ei-total-curr");
+  const lEl = document.getElementById("ei-total-lkr");
+  if (scEl) scEl.textContent = fmtMoney(scLKR);
+  if (cEl) cEl.textContent = fmtMoney(fromLKR(totLKR, curr), curr);
+  if (lEl) lEl.textContent = fmtMoney(totLKR, "LKR");
+}
+
+function saveEditedInvoice(invId) {
+  const inv = state.invoices.find(x => x.id === invId);
+  if (!inv) return;
+  const cleanedItems = editingInvDraftItems
+    .filter(it => (it.name || "").trim() !== "" || (Number(it.totalLKR) || 0) !== 0)
+    .map(it => ({
+      name: (it.name || "Item").trim(),
+      qty: it.qty || 1,
+      included: !!it.included,
+      totalLKR: it.included ? 0 : Math.round(Number(it.totalLKR) || 0)
+    }));
+
+  if (cleanedItems.length === 0) {
+    return toast("⚠️ Please keep at least 1 bill item!");
+  }
+
+  const subtotalLKR = cleanedItems.reduce((s, it) => s + it.totalLKR, 0);
+  const scOn = document.getElementById("ei-sc")?.checked;
+  const serviceChargeLKR = scOn ? Math.round(Math.max(0, subtotalLKR) * 0.10) : 0;
+  const totalLKR = Math.max(0, subtotalLKR + serviceChargeLKR);
+  const curr = document.getElementById("ei-curr")?.value || "LKR";
+
+  inv.customerName = (document.getElementById("ei-customer")?.value || "").trim() || inv.customerName;
+  inv.cabanaName = (document.getElementById("ei-cabana")?.value || "").trim() || inv.cabanaName;
+  inv.date = document.getElementById("ei-date")?.value || inv.date;
+  inv.customerPhone = (document.getElementById("ei-phone")?.value || "").trim();
+  inv.currency = curr;
+  inv.paymentMethod = document.getElementById("ei-pay")?.value || inv.paymentMethod;
+  inv.items = cleanedItems;
+  inv.subtotalLKR = subtotalLKR;
+  inv.serviceChargeLKR = serviceChargeLKR;
+  inv.totalLKR = totalLKR;
+  inv.totalInCurrency = fromLKR(totalLKR, curr);
+
+  saveState();
+  showReceiptModal(inv.id);
+  toast(`✅ Bill ${inv.billNo} updated!`);
 }
 
 function deleteInvoice(invId, fromModal = false) {
