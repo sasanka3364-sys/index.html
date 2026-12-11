@@ -1755,9 +1755,14 @@ function openCabanaModal(id) {
           </span>
         </div>`;
         }).join("")}
+      ${foodFolioLKR > 0 ? `
+      <div class="flex justify-between border-t pt-1.5 text-teal-800 font-bold">
+        <span>🍽️ Food Total</span>
+        <span>${fmtMoney(foodFolioLKR)}</span>
+      </div>` : ''}
       ${checkoutScLKR > 0 ? `
-      <div class="flex justify-between border-t pt-1.5 text-slate-600 font-semibold">
-        <span>Subtotal</span>
+      <div class="flex justify-between ${foodFolioLKR > 0 ? '' : 'border-t pt-1.5'} text-slate-600 font-semibold">
+        <span>Subtotal (All Items)</span>
         <span>${fmtMoney(subtotalBeforeScLKR)}</span>
       </div>
       <div class="flex justify-between text-amber-800 font-bold bg-amber-50 -mx-1 px-2 py-1 rounded-lg border border-amber-200">
@@ -2050,19 +2055,19 @@ function openAddCustomFolioModal(cabanaId) {
     <form onsubmit="submitAddCustomFolio(event, ${c.id})" class="space-y-3 text-sm">
       <div>
         <label class="text-xs font-bold text-slate-500">Description *</label>
-        <input required name="desc" placeholder="e.g. Extra Bed / Airport Drop / Special Discount" class="w-full border rounded-xl p-2 mt-0.5" />
+        <input required name="desc" oninput="const cb=document.getElementById('cf-is-food'); if(cb && !cb.dataset.touched) cb.checked = looksLikeFoodText(this.value);" placeholder="e.g. Breakfast / Extra Bed / Special Discount" class="w-full border rounded-xl p-2 mt-0.5" />
       </div>
       <div>
         <label class="text-xs font-bold text-slate-500">Amount in LKR (use minus e.g. -2000 for Discount)</label>
-        <input required type="number" step="1" name="totalLKR" placeholder="e.g. 2500 or -1500" class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
+        <input required type="number" step="1" name="totalLKR" placeholder="e.g. 1600 or -1500" class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
       </div>
       <div>
         <label class="text-xs font-bold text-slate-500">Note (Optional)</label>
         <input name="guestNote" placeholder="Optional note" class="w-full border rounded-xl p-2 mt-0.5" />
       </div>
-      <label class="flex items-center gap-2 text-xs font-bold text-slate-700 bg-slate-50 border rounded-xl p-2.5 cursor-pointer">
-        <input type="checkbox" name="isFoodItem" class="accent-teal-600 w-4 h-4" />
-        <span>Food Item (Include in Food Service Charge)</span>
+      <label class="flex items-center gap-2 text-xs font-bold text-teal-800 bg-teal-50/70 border border-teal-200 rounded-xl p-2.5 cursor-pointer">
+        <input type="checkbox" id="cf-is-food" name="isFoodItem" onchange="this.dataset.touched='1'" class="accent-teal-600 w-4 h-4" />
+        <span>🍽️ Food Item (Include in 10% Food Service Charge)</span>
       </label>
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" onclick="openCabanaModal(${c.id})" class="px-4 py-2 rounded-xl bg-slate-200 font-bold">Back</button>
@@ -2083,6 +2088,7 @@ function submitAddCustomFolio(e, cabanaId) {
     desc: fd.get("desc").trim(),
     qty: 1,
     included: false,
+    isFood: isFoodItem,
     excludeSC: !isFoodItem,
     totalLKR: Math.round(Number(fd.get("totalLKR")) || 0),
     guestNote: fd.get("guestNote").trim()
@@ -2140,6 +2146,12 @@ function isFolioLaundry(f) {
   return !!f.isLaundry || !!f.laundryOrderId || /laundry/i.test(String(f.desc || f.name || ""));
 }
 
+function isFolioRoomStay(f) {
+  if (!f) return false;
+  if (f.itemType === "room") return true;
+  return /\bstay\b/i.test(String(f.desc || f.name || ""));
+}
+
 function isFolioExperience(f) {
   if (!f) return false;
   if (f.category === "Experiences") return true;
@@ -2148,13 +2160,41 @@ function isFolioExperience(f) {
   return (state.menu || []).some(m => m.category === "Experiences" && m.name && desc.includes(String(m.name).toLowerCase()));
 }
 
+function looksLikeFoodText(text) {
+  return /breakfast|lunch|dinner|rice|curry|hopper|kottu|pizza|seafood|prawn|lobster|crab|fish|chicken|beef|pork|egg|noodle|pasta|roti|paratha|string\s*hopper|burger|sandwich|salad|soup|cake|dessert|fruit|coffee|tea|juice|drink|cocktail|beer|water|coconut|meal|platter|food|snack|fry|grill|devilled|omelette|toast/i.test(String(text || ""));
+}
+
 function isFolioFood(f) {
   if (!f) return false;
   if (isFolioServiceCharge(f)) return false;
+  if (isFolioRoomStay(f)) return false;
   if (isFolioLaundry(f)) return false;
   if (isFolioExperience(f)) return false;
+  if (/less:\s*advance|discount|extra\s*bed|airport|transport|tuk[-\s]?tuk/i.test(String(f.desc || f.name || ""))) return false;
+  if (f.isFood === true) return true;
+  if (f.isFood === false) return false;
   if (f.excludeSC) return false;
   return true;
+}
+
+function getInvoiceSections(inv) {
+  const items = Array.isArray(inv?.items) ? inv.items : [];
+  const roomItems = [];
+  const foodItems = [];
+  const otherItems = [];
+
+  items.forEach(it => {
+    if (isFolioRoomStay(it)) roomItems.push(it);
+    else if (isFolioFood(it)) foodItems.push(it);
+    else otherItems.push(it);
+  });
+
+  const roomTotalLKR = roomItems.reduce((s, it) => s + (it.included ? 0 : (Number(it.totalLKR) || 0)), 0);
+  const foodTotalLKR = foodItems.reduce((s, it) => s + (it.included ? 0 : (Number(it.totalLKR) || 0)), 0);
+  const otherTotalLKR = otherItems.reduce((s, it) => s + (it.included ? 0 : (Number(it.totalLKR) || 0)), 0);
+  const hasMultipleTypes = (roomItems.length > 0 ? 1 : 0) + (foodItems.length > 0 ? 1 : 0) + (otherItems.length > 0 ? 1 : 0) > 1;
+
+  return { roomItems, foodItems, otherItems, roomTotalLKR, foodTotalLKR, otherTotalLKR, hasMultipleTypes };
 }
 
 function computeCabanaSummary(c) {
@@ -2173,7 +2213,7 @@ function computeCabanaSummary(c) {
   const scPct = g.scPct !== undefined && g.scPct !== "" ? Number(g.scPct) : 10;
   const scScope = g.scScope || "food";
   let checkoutScLKR = 0;
-  let checkoutScLabel = `Service Charge (${scPct}% - Food Only)`;
+  let checkoutScLabel = `Service Charge (${scPct}% on Food)`;
 
   if (scEnabled && scPct > 0) {
     const baseLKR = scScope === "room"
@@ -2184,7 +2224,7 @@ function computeCabanaSummary(c) {
     checkoutScLKR = Math.round(baseLKR * (scPct / 100));
     if (scScope === "room") checkoutScLabel = `Service Charge (${scPct}% - Room Only)`;
     else if (scScope === "all") checkoutScLabel = `Service Charge (${scPct}% - Room & Food)`;
-    else checkoutScLabel = `Service Charge (${scPct}% - Food Only)`;
+    else checkoutScLabel = `Service Charge (${scPct}% on Food)`;
   }
 
   const subtotalBeforeScLKR = roomTotalLKR + regularFolioLKR;
@@ -2232,11 +2272,11 @@ function checkoutCabana(id) {
   const calc = computeCabanaSummary(c);
 
   const items = [
-    { name: `${c.name} Stay (${g.nights}N • ${g.mealPlan})`, qty: 1, totalLKR: calc.roomTotalLKR, included: false },
-    ...calc.regularFolio.map(f => ({ name: f.desc + (f.guestNote ? ` (${f.guestNote})` : ""), qty: f.qty || 1, totalLKR: Number(f.totalLKR) || 0, included: !!f.included }))
+    { name: `${c.name} Stay (${g.nights}N • ${g.mealPlan})`, itemType: "room", isFood: false, qty: 1, totalLKR: calc.roomTotalLKR, included: false },
+    ...calc.regularFolio.map(f => ({ name: f.desc + (f.guestNote ? ` (${f.guestNote})` : ""), isFood: isFolioFood(f), isLaundry: isFolioLaundry(f), category: f.category || "", qty: f.qty || 1, totalLKR: Number(f.totalLKR) || 0, included: !!f.included }))
   ];
   if (calc.advLKR > 0) {
-    items.push({ name: "Less: Advance Deposit Paid", qty: 1, totalLKR: -calc.advLKR, included: false });
+    items.push({ name: "Less: Advance Deposit Paid", isFood: false, qty: 1, totalLKR: -calc.advLKR, included: false });
   }
 
   const subtotalLKR = Math.max(0, items.reduce((s, x) => s + x.totalLKR, 0));
@@ -2549,8 +2589,8 @@ function updateGroupCheckoutPreview() {
   const scBaseLKR = grpScScope === "all" ? roomAndFoodTotalLKR : foodOnlyTotalLKR;
   const combinedScLKR = grpScOn ? Math.round(Math.max(0, scBaseLKR) * (grpScPct / 100)) + existingScLKR : existingScLKR;
   const scLabel = grpScOn
-    ? (grpScScope === "all" ? `Service Charge (${grpScPct}% - Room & Food)` : `Service Charge (${grpScPct}% - Food Only)`)
-    : "Service Charge (Food Only)";
+    ? (grpScScope === "all" ? `Service Charge (${grpScPct}% - Room & Food)` : `Service Charge (${grpScPct}% on Food)`)
+    : "Service Charge (on Food)";
   const subAfterAdvLKR = Math.max(0, baseChargesLKR - totalAdvLKR);
   const grandLKR = Math.max(0, subAfterAdvLKR + combinedScLKR);
 
@@ -2601,6 +2641,8 @@ function confirmGroupCheckout() {
 
     items.push({
       name: `${c.name} Stay (${g.nights}N • ${g.mealPlan})`,
+      itemType: "room",
+      isFood: false,
       qty: 1,
       totalLKR: calc.roomTotalLKR,
       included: false
@@ -2608,6 +2650,9 @@ function confirmGroupCheckout() {
     calc.regularFolio.forEach(f => {
       items.push({
         name: `${c.name}: ${f.desc}${f.guestNote ? ` (${f.guestNote})` : ""}`,
+        isFood: isFolioFood(f),
+        isLaundry: isFolioLaundry(f),
+        category: f.category || "",
         qty: f.qty || 1,
         totalLKR: Number(f.totalLKR) || 0,
         included: !!f.included
@@ -2616,6 +2661,7 @@ function confirmGroupCheckout() {
     if (calc.advLKR > 0) {
       items.push({
         name: `${c.name} Less: Advance Deposit Paid`,
+        isFood: false,
         qty: 1,
         totalLKR: -calc.advLKR,
         included: false
@@ -2627,8 +2673,8 @@ function confirmGroupCheckout() {
   const scBaseLKR = grpScScope === "all" ? roomAndFoodTotalLKR : foodOnlyTotalLKR;
   const serviceChargeLKR = grpScOn ? Math.round(Math.max(0, scBaseLKR) * (grpScPct / 100)) + existingScLKR : existingScLKR;
   const serviceChargeLabel = grpScOn
-    ? (grpScScope === "all" ? `Service Charge (${grpScPct}% - Room & Food)` : `Service Charge (${grpScPct}% - Food Only)`)
-    : "Service Charge (10% - Food Only)";
+    ? (grpScScope === "all" ? `Service Charge (${grpScPct}% - Room & Food)` : `Service Charge (${grpScPct}% on Food)`)
+    : "Service Charge (10% on Food)";
   const totalLKR = Math.max(0, subtotalLKR + serviceChargeLKR);
   const cabanaNames = selected.map(c => c.name).join(", ");
 
@@ -3423,7 +3469,7 @@ function postToCabana() {
     const scLKR = Math.round(orderFoodSubLKR * 0.10);
     cab.folio.push({
       date: todayISO(),
-      desc: "Service Charge (10% - Food Only)",
+      desc: "Service Charge (10% on Food)",
       qty: 1,
       included: false,
       isServiceCharge: true,
@@ -3469,7 +3515,7 @@ function payPosNow() {
     items,
     subtotalLKR,
     serviceChargeLKR,
-    serviceChargeLabel: "Service Charge (10% - Food Only)",
+    serviceChargeLabel: "Service Charge (10% on Food)",
     totalLKR,
     currency: curr,
     paymentMethod: pay
@@ -3557,15 +3603,14 @@ function wrapCanvasText(ctx, text, maxWidth) {
 function renderReceiptToCanvas(inv) {
   const W = 1080;
   const padX = 72;
-  const contentW = W - padX * 2;
   const fontBase = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
-  // Helper canvas to measure wrapped text heights
   const mCanvas = document.createElement("canvas");
   const mCtx = mCanvas.getContext("2d");
 
   const metaFont = `28px ${fontBase}`;
   const itemFont = `29px ${fontBase}`;
+  const secFont = `700 22px ${fontBase}`;
   const leftMetaMax = 530;
   const rightMetaMax = 370;
   const descMax = 650;
@@ -3601,47 +3646,71 @@ function renderReceiptToCanvas(inv) {
   const rightLinesCount = rightMeasured.reduce((s, r) => s + r.lines.length, 0);
   const metaHeight = Math.max(leftLinesCount, rightLinesCount) * 42;
 
+  // Build structured receipt rows (Room Stay -> Food Varieties + Food Total -> Laundry/Other)
+  const sec = getInvoiceSections(inv);
+  const drawRows = [];
   mCtx.font = `400 ${itemFont}`;
-  const measuredItems = (inv.items || []).map(it => {
+
+  const pushItemRow = (it) => {
     const descStr = `${it.name || ""}${it.included ? " (Included)" : ""}`;
     const lines = wrapCanvasText(mCtx, descStr, descMax);
     const amtStr = fmtMoney(fromLKR(it.totalLKR, inv.currency), inv.currency);
-    return { lines, amtStr, included: !!it.included };
-  });
+    drawRows.push({ kind: "item", lines, amtStr, included: !!it.included });
+  };
 
-  const itemsHeight = measuredItems.reduce((s, it) => s + Math.max(1, it.lines.length) * 42 + 18, 0);
-  const scHeight = inv.serviceChargeLKR > 0 ? 112 : 0;
+  if (sec.hasMultipleTypes) {
+    if (sec.roomItems.length > 0) {
+      drawRows.push({ kind: "section", title: "ROOM STAY" });
+      sec.roomItems.forEach(pushItemRow);
+    }
+    if (sec.foodItems.length > 0) {
+      drawRows.push({ kind: "section", title: "FOOD & BEVERAGES" });
+      sec.foodItems.forEach(pushItemRow);
+      drawRows.push({ kind: "foodTotal", label: "Food Total", amtStr: fmtMoney(fromLKR(sec.foodTotalLKR, inv.currency), inv.currency) });
+    }
+    if (sec.otherItems.length > 0) {
+      drawRows.push({ kind: "section", title: "LAUNDRY & OTHER SERVICES" });
+      sec.otherItems.forEach(pushItemRow);
+    }
+  } else {
+    (inv.items || []).forEach(pushItemRow);
+  }
+
+  const rowsHeight = drawRows.reduce((s, r) => {
+    if (r.kind === "section") return s + 44;
+    if (r.kind === "foodTotal") return s + 52;
+    return s + Math.max(1, r.lines.length) * 42 + 16;
+  }, 0);
+
+  const scHeight = inv.serviceChargeLKR > 0 ? 116 : 0;
   const lkrEqHeight = inv.currency !== "LKR" ? 40 : 0;
 
-  // Compute total height dynamically
-  const H = 96   // top pad
-    + 58         // SANDY EDGE
-    + 40         // tagline
-    + 36         // address
-    + 36         // phones
-    + 34         // divider gap
+  const H = 96
+    + 58
+    + 40
+    + 36
+    + 36
+    + 34
     + metaHeight
-    + 42         // divider gap
-    + 54         // table header
-    + itemsHeight
+    + 42
+    + 54
+    + rowsHeight
     + scHeight
-    + 32         // divider gap
-    + 64         // TOTAL PAID
+    + 34
+    + 64
     + lkrEqHeight
-    + 44         // footer divider gap
-    + 56         // footer text
-    + 64;        // bottom pad
+    + 44
+    + 56
+    + 64;
 
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
 
-  // Background white card
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle top accent bar
   const grad = ctx.createLinearGradient(0, 0, W, 0);
   grad.addColorStop(0, "#0f172a");
   grad.addColorStop(0.5, "#0d9488");
@@ -3651,7 +3720,6 @@ function renderReceiptToCanvas(inv) {
 
   let y = 94;
 
-  // Header
   ctx.textAlign = "center";
   ctx.fillStyle = "#0f172a";
   ctx.font = `900 54px ${fontBase}`;
@@ -3670,7 +3738,6 @@ function renderReceiptToCanvas(inv) {
   y += 34;
   ctx.fillText("+94 71 057 4295  •  +94 75 544 2211  •  +94 71 377 8138", W / 2, y);
 
-  // Header Divider
   y += 34;
   ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 2;
@@ -3679,11 +3746,9 @@ function renderReceiptToCanvas(inv) {
   ctx.lineTo(W - padX, y);
   ctx.stroke();
 
-  // Meta Two-Column Section
   y += 48;
   const metaStartY = y;
 
-  // Left Meta
   let ly = metaStartY;
   ctx.textAlign = "left";
   leftMeasured.forEach(row => {
@@ -3705,7 +3770,6 @@ function renderReceiptToCanvas(inv) {
     });
   });
 
-  // Right Meta
   let ry = metaStartY;
   rightMeasured.forEach(row => {
     row.lines.forEach((ln, idx) => {
@@ -3729,7 +3793,6 @@ function renderReceiptToCanvas(inv) {
 
   y = Math.max(ly, ry) + 12;
 
-  // Table Top Divider
   ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -3737,7 +3800,6 @@ function renderReceiptToCanvas(inv) {
   ctx.lineTo(W - padX, y);
   ctx.stroke();
 
-  // Table Header
   y += 44;
   ctx.fillStyle = "#0f172a";
   ctx.font = `700 28px ${fontBase}`;
@@ -3754,54 +3816,77 @@ function renderReceiptToCanvas(inv) {
   ctx.lineTo(W - padX, y);
   ctx.stroke();
 
-  // Table Rows
-  y += 42;
-  measuredItems.forEach(it => {
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `500 ${itemFont}`;
-    ctx.fillText(it.amtStr, W - padX, y);
+  y += 38;
+  drawRows.forEach(r => {
+    if (r.kind === "section") {
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(padX - 8, y - 24, W - padX * 2 + 16, 34);
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#0d9488";
+      ctx.font = secFont;
+      ctx.fillText(r.title, padX, y);
+      y += 44;
+    } else if (r.kind === "foodTotal") {
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(padX, y - 24);
+      ctx.lineTo(W - padX, y - 24);
+      ctx.stroke();
 
-    ctx.textAlign = "left";
-    ctx.fillStyle = it.included ? "#059669" : "#1e293b";
-    ctx.font = `400 ${itemFont}`;
-    it.lines.forEach((ln, idx) => {
-      ctx.fillText(ln, padX, y + idx * 42);
-    });
-    y += Math.max(1, it.lines.length) * 42 + 18;
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#0f766e";
+      ctx.font = `700 27px ${fontBase}`;
+      ctx.fillText(r.label, padX, y + 6);
+      ctx.textAlign = "right";
+      ctx.fillText(r.amtStr, W - padX, y + 6);
+      y += 52;
+    } else {
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#0f172a";
+      ctx.font = `500 ${itemFont}`;
+      ctx.fillText(r.amtStr, W - padX, y);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = r.included ? "#059669" : "#1e293b";
+      ctx.font = `400 ${itemFont}`;
+      r.lines.forEach((ln, idx) => {
+        ctx.fillText(ln, padX, y + idx * 42);
+      });
+      y += Math.max(1, r.lines.length) * 42 + 16;
+    }
   });
 
   if (inv.serviceChargeLKR > 0) {
     const subLKR = inv.subtotalLKR !== undefined ? inv.subtotalLKR : Math.max(0, (inv.totalLKR || 0) - inv.serviceChargeLKR);
-    const scLabel = inv.serviceChargeLabel || "Service Charge (10%)";
-    ctx.strokeStyle = "#e2e8f0";
+    const scLabel = inv.serviceChargeLabel || "Service Charge (10% on Food)";
+    ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(padX, y - 24);
-    ctx.lineTo(W - padX, y - 24);
+    ctx.moveTo(padX, y - 22);
+    ctx.lineTo(W - padX, y - 22);
     ctx.stroke();
 
     ctx.textAlign = "left";
     ctx.fillStyle = "#475569";
     ctx.font = `600 ${itemFont}`;
-    ctx.fillText("Subtotal", padX, y + 10);
+    ctx.fillText("Subtotal", padX, y + 12);
     ctx.textAlign = "right";
     ctx.fillStyle = "#334155";
-    ctx.fillText(fmtMoney(fromLKR(subLKR, inv.currency), inv.currency), W - padX, y + 10);
+    ctx.fillText(fmtMoney(fromLKR(subLKR, inv.currency), inv.currency), W - padX, y + 12);
 
-    y += 46;
+    y += 48;
     ctx.textAlign = "left";
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = "#92400e";
     ctx.font = `700 ${itemFont}`;
-    ctx.fillText(scLabel, padX, y + 10);
+    ctx.fillText(scLabel, padX, y + 12);
     ctx.textAlign = "right";
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = "#92400e";
     ctx.font = `700 ${itemFont}`;
-    ctx.fillText(fmtMoney(fromLKR(inv.serviceChargeLKR, inv.currency), inv.currency), W - padX, y + 10);
-    y += 62;
+    ctx.fillText(fmtMoney(fromLKR(inv.serviceChargeLKR, inv.currency), inv.currency), W - padX, y + 12);
+    y += 64;
   }
 
-  // Divider before Total
   y -= 6;
   ctx.strokeStyle = "#cbd5e1";
   ctx.lineWidth = 2;
@@ -3810,7 +3895,6 @@ function renderReceiptToCanvas(inv) {
   ctx.lineTo(W - padX, y);
   ctx.stroke();
 
-  // TOTAL PAID Row
   y += 54;
   ctx.fillStyle = "#0f172a";
   ctx.font = `900 38px ${fontBase}`;
@@ -3828,7 +3912,6 @@ function renderReceiptToCanvas(inv) {
     ctx.fillText(`LKR Equivalent: ${fmtMoney(inv.totalLKR)}`, W - padX, y);
   }
 
-  // Footer Divider
   y += 40;
   ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 2;
@@ -3837,7 +3920,6 @@ function renderReceiptToCanvas(inv) {
   ctx.lineTo(W - padX, y);
   ctx.stroke();
 
-  // Footer Message
   y += 48;
   ctx.textAlign = "center";
   ctx.fillStyle = "#64748b";
@@ -3914,16 +3996,38 @@ function buildWhatsAppBillURL(inv, customPhone = "") {
   let phone = rawPhone;
   if (phone.startsWith("0") && phone.length === 10) phone = "94" + phone.slice(1);
 
+  const sec = getInvoiceSections(inv);
+  const fmtIt = (it) => `• ${it.name}${it.included ? ' (Included)' : ''}: ${fmtMoney(fromLKR(it.totalLKR, inv.currency), inv.currency)}`;
+  const bodyLines = [];
+  if (sec.hasMultipleTypes) {
+    if (sec.roomItems.length > 0) {
+      bodyLines.push(`*Room Stay:*`);
+      sec.roomItems.forEach(it => bodyLines.push(fmtIt(it)));
+    }
+    if (sec.foodItems.length > 0) {
+      bodyLines.push(`*Food & Beverages:*`);
+      sec.foodItems.forEach(it => bodyLines.push(fmtIt(it)));
+      bodyLines.push(`_Food Total: ${fmtMoney(fromLKR(sec.foodTotalLKR, inv.currency), inv.currency)}_`);
+    }
+    if (sec.otherItems.length > 0) {
+      bodyLines.push(`*Laundry & Other:*`);
+      sec.otherItems.forEach(it => bodyLines.push(fmtIt(it)));
+    }
+  } else {
+    (inv.items || []).forEach(it => bodyLines.push(fmtIt(it)));
+  }
+
   const lines = [
     `*SANDY EDGE • KALPITIYA*`,
     `Receipt: *${inv.billNo}*`,
     `Date: ${inv.date} ${inv.time}`,
     `Guest: ${inv.customerName} (${inv.cabanaName})`,
     `-------------------------`,
-    ...inv.items.map(it => `• ${it.name}${it.included ? ' (Included)' : ''}: ${fmtMoney(fromLKR(it.totalLKR, inv.currency), inv.currency)}`),
+    ...bodyLines,
     ...(inv.serviceChargeLKR > 0 ? [
+      `-------------------------`,
       `Subtotal: ${fmtMoney(fromLKR(inv.subtotalLKR !== undefined ? inv.subtotalLKR : Math.max(0, inv.totalLKR - inv.serviceChargeLKR), inv.currency), inv.currency)}`,
-      `• ${inv.serviceChargeLabel || 'Service Charge (10%)'}: ${fmtMoney(fromLKR(inv.serviceChargeLKR, inv.currency), inv.currency)}`
+      `• ${inv.serviceChargeLabel || 'Service Charge (10% on Food)'}: ${fmtMoney(fromLKR(inv.serviceChargeLKR, inv.currency), inv.currency)}`
     ] : []),
     `-------------------------`,
     `*TOTAL PAID: ${fmtMoney(inv.totalInCurrency, inv.currency)}* (${inv.paymentMethod})`,
@@ -3977,6 +4081,31 @@ function renderInvoices() {
 function showReceiptModal(invId) {
   const i = state.invoices.find(x => x.id === invId);
   if (!i) return;
+  const sec = getInvoiceSections(i);
+  const renderRow = (it) => `<tr>
+    <td class="py-1">${esc(it.name)} ${it.included ? '<span class="text-emerald-600 font-bold">(Included)</span>' : ''}</td>
+    <td class="py-1 text-right">${fmtMoney(fromLKR(it.totalLKR, i.currency), i.currency)}</td>
+  </tr>`;
+
+  let tableBodyHTML = "";
+  if (sec.hasMultipleTypes) {
+    if (sec.roomItems.length > 0) {
+      tableBodyHTML += `<tr class="bg-slate-50"><td colspan="2" class="py-1 px-1 text-[10px] font-extrabold uppercase tracking-wider text-teal-700">Room Stay</td></tr>`;
+      tableBodyHTML += sec.roomItems.map(renderRow).join("");
+    }
+    if (sec.foodItems.length > 0) {
+      tableBodyHTML += `<tr class="bg-slate-50 border-t"><td colspan="2" class="py-1 px-1 text-[10px] font-extrabold uppercase tracking-wider text-teal-700">Food & Beverages</td></tr>`;
+      tableBodyHTML += sec.foodItems.map(renderRow).join("");
+      tableBodyHTML += `<tr class="border-t border-dashed text-teal-800 font-bold"><td class="py-1">Food Total</td><td class="py-1 text-right">${fmtMoney(fromLKR(sec.foodTotalLKR, i.currency), i.currency)}</td></tr>`;
+    }
+    if (sec.otherItems.length > 0) {
+      tableBodyHTML += `<tr class="bg-slate-50 border-t"><td colspan="2" class="py-1 px-1 text-[10px] font-extrabold uppercase tracking-wider text-teal-700">Laundry & Other Services</td></tr>`;
+      tableBodyHTML += sec.otherItems.map(renderRow).join("");
+    }
+  } else {
+    tableBodyHTML = (i.items || []).map(renderRow).join("");
+  }
+
   const receiptHTML = `
     <div class="text-center border-b pb-3 mb-3">
       <h2 class="text-xl font-black tracking-wide">SANDY EDGE</h2>
@@ -3999,13 +4128,10 @@ function showReceiptModal(invId) {
     <table class="w-full text-xs border-t border-b mb-3">
       <thead><tr class="border-b"><th class="py-1.5 text-left">Description</th><th class="py-1.5 text-right">Amount</th></tr></thead>
       <tbody>
-        ${i.items.map(it => `<tr>
-          <td class="py-1">${esc(it.name)} ${it.included ? '<span class="text-emerald-600 font-bold">(Included)</span>' : ''}</td>
-          <td class="py-1 text-right">${fmtMoney(fromLKR(it.totalLKR, i.currency), i.currency)}</td>
-        </tr>`).join("")}
+        ${tableBodyHTML}
         ${i.serviceChargeLKR > 0 ? `
-          <tr class="border-t text-slate-600"><td class="py-1 font-semibold">Subtotal</td><td class="py-1 text-right font-semibold">${fmtMoney(fromLKR(i.subtotalLKR !== undefined ? i.subtotalLKR : Math.max(0, i.totalLKR - i.serviceChargeLKR), i.currency), i.currency)}</td></tr>
-          <tr class="font-bold text-slate-900"><td class="py-1">${esc(i.serviceChargeLabel || 'Service Charge (10%)')}</td><td class="py-1 text-right">${fmtMoney(fromLKR(i.serviceChargeLKR, i.currency), i.currency)}</td></tr>
+          <tr class="border-t-2 text-slate-600"><td class="py-1 font-semibold">Subtotal</td><td class="py-1 text-right font-semibold">${fmtMoney(fromLKR(i.subtotalLKR !== undefined ? i.subtotalLKR : Math.max(0, i.totalLKR - i.serviceChargeLKR), i.currency), i.currency)}</td></tr>
+          <tr class="font-bold text-amber-900 bg-amber-50/70"><td class="py-1 px-1">${esc(i.serviceChargeLabel || 'Service Charge (10% on Food)')}</td><td class="py-1 px-1 text-right">${fmtMoney(fromLKR(i.serviceChargeLKR, i.currency), i.currency)}</td></tr>
         ` : ''}
       </tbody>
     </table>
@@ -4052,14 +4178,17 @@ function openEditInvoiceModal(invId) {
     name: it.name || "",
     qty: it.qty || 1,
     totalLKR: Number(it.totalLKR) || 0,
-    included: !!it.included
+    included: !!it.included,
+    isFood: isFolioFood(it),
+    isLaundry: isFolioLaundry(it),
+    itemType: isFolioRoomStay(it) ? "room" : (it.itemType || "")
   }));
 
   openModal(`
     <div class="flex justify-between items-center mb-3">
       <div>
         <h3 class="font-bold text-lg">✏️ Edit Main Bill • <span class="font-mono text-teal-700">${esc(inv.billNo)}</span></h3>
-        <p class="text-[11px] text-slate-500">Edit prices, quantities, add items or discounts — no need to cancel the bill.</p>
+        <p class="text-[11px] text-slate-500">Tick <strong>🍽️ Food</strong> on food items — 10% Service Charge applies ONLY to Food Total.</p>
       </div>
       <button onclick="showReceiptModal('${inv.id}')" class="text-slate-400 font-bold text-lg">✕</button>
     </div>
@@ -4103,25 +4232,28 @@ function openEditInvoiceModal(invId) {
       <div class="border-t pt-2.5">
         <div class="flex justify-between items-center mb-2">
           <label class="font-bold text-slate-700">Bill Items & Prices (LKR)</label>
-          <button type="button" onclick="addEditInvoiceRow()" class="bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 px-2.5 py-1 rounded-lg text-[11px] font-bold">+ Add Item / Discount</button>
+          <button type="button" onclick="addEditInvoiceRow()" class="bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 px-2.5 py-1 rounded-lg text-[11px] font-bold">+ Add Food / Item</button>
         </div>
         <div id="ei-items-list" class="space-y-2 max-h-56 overflow-y-auto pr-1"></div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border rounded-xl px-3 py-2">
-        <label class="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
-          <input id="ei-sc" type="checkbox" ${inv.serviceChargeLKR > 0 ? 'checked' : ''} onchange="updateEditInvoicePreview()" class="accent-teal-600 w-4 h-4" />
-          <span>Service Charge</span>
-        </label>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <input id="ei-sc-pct" type="number" min="0" max="50" step="0.5" value="10" oninput="updateEditInvoicePreview()" class="w-14 border rounded-lg px-1.5 py-0.5 text-center font-bold bg-white" />
-          <span class="font-bold text-slate-500">%</span>
-          <select id="ei-sc-scope" onchange="updateEditInvoicePreview()" class="border rounded-lg px-1.5 py-0.5 font-semibold bg-white text-[11px]">
-            <option value="food" ${!/room\s*&|full/i.test(inv.serviceChargeLabel || '') ? 'selected' : ''}>Food Only</option>
-            <option value="all" ${/room\s*&|full/i.test(inv.serviceChargeLabel || '') ? 'selected' : ''}>Room + Food</option>
-          </select>
-          <span id="ei-sc-val" class="font-mono font-bold text-slate-800 ml-1">Rs. 0</span>
+      <div class="bg-amber-50/70 border border-amber-200 rounded-xl px-3 py-2.5 space-y-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+            <input id="ei-sc" type="checkbox" ${inv.serviceChargeLKR > 0 ? 'checked' : ''} onchange="updateEditInvoicePreview()" class="accent-teal-600 w-4 h-4" />
+            <span>Service Charge</span>
+          </label>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <input id="ei-sc-pct" type="number" min="0" max="50" step="0.5" value="10" oninput="updateEditInvoicePreview()" class="w-14 border rounded-lg px-1.5 py-0.5 text-center font-bold bg-white" />
+            <span class="font-bold text-slate-500">%</span>
+            <select id="ei-sc-scope" onchange="updateEditInvoicePreview()" class="border rounded-lg px-1.5 py-0.5 font-semibold bg-white text-[11px]">
+              <option value="food" ${!/room\s*&|full/i.test(inv.serviceChargeLabel || '') ? 'selected' : ''}>Food Only</option>
+              <option value="all" ${/room\s*&|full/i.test(inv.serviceChargeLabel || '') ? 'selected' : ''}>Room + Food</option>
+            </select>
+            <span id="ei-sc-val" class="font-mono font-black text-amber-900 ml-1">Rs. 0</span>
+          </div>
         </div>
+        <div id="ei-food-summary" class="text-[11px] text-teal-800 font-semibold"></div>
       </div>
 
       <div id="ei-total-box" class="bg-slate-900 text-white rounded-xl p-3 flex justify-between items-center">
@@ -4146,19 +4278,25 @@ function renderEditInvoiceRows() {
   const el = document.getElementById("ei-items-list");
   if (!el) return;
   if (editingInvDraftItems.length === 0) {
-    el.innerHTML = `<div class="text-center text-slate-400 py-3">No items. Click <strong>+ Add Item / Discount</strong> above.</div>`;
+    el.innerHTML = `<div class="text-center text-slate-400 py-3">No items. Click <strong>+ Add Food / Item</strong> above.</div>`;
   } else {
     el.innerHTML = editingInvDraftItems.map((it, idx) => `
       <div class="bg-slate-50 border rounded-xl p-2 space-y-1.5">
         <div class="flex items-center gap-1.5">
-          <input type="text" value="${esc(it.name)}" oninput="editingInvDraftItems[${idx}].name = this.value" placeholder="Item / Discount description" class="flex-1 border rounded-lg px-2 py-1.5 bg-white text-xs font-medium" />
+          <input type="text" value="${esc(it.name)}" oninput="onEditInvoiceNameInput(${idx}, this.value)" placeholder="Item / Food / Discount description" class="flex-1 border rounded-lg px-2 py-1.5 bg-white text-xs font-medium" />
           <button type="button" onclick="removeEditInvoiceRow(${idx})" class="bg-rose-100 hover:bg-rose-200 text-rose-700 px-2 py-1.5 rounded-lg text-xs font-bold shrink-0" title="Remove row">✕</button>
         </div>
-        <div class="flex items-center justify-between gap-2">
-          <label class="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 cursor-pointer">
-            <input type="checkbox" ${it.included ? 'checked' : ''} onchange="toggleEditInvoiceRowInc(${idx}, this.checked)" class="accent-emerald-600" />
-            Included ($0)
-          </label>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-3">
+            <label class="flex items-center gap-1 text-[11px] font-bold text-teal-800 cursor-pointer">
+              <input type="checkbox" id="ei-row-food-${idx}" ${it.isFood ? 'checked' : ''} onchange="toggleEditInvoiceRowFood(${idx}, this.checked)" class="accent-teal-600" />
+              🍽️ Food
+            </label>
+            <label class="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 cursor-pointer">
+              <input type="checkbox" ${it.included ? 'checked' : ''} onchange="toggleEditInvoiceRowInc(${idx}, this.checked)" class="accent-emerald-600" />
+              Included ($0)
+            </label>
+          </div>
           <div class="flex items-center gap-1.5">
             <span class="text-[11px] text-slate-500 font-semibold">LKR:</span>
             <input type="number" step="1" value="${it.included ? 0 : it.totalLKR}" ${it.included ? 'disabled' : ''} oninput="editingInvDraftItems[${idx}].totalLKR = Math.round(Number(this.value) || 0); updateEditInvoicePreview();" class="w-28 border rounded-lg px-2 py-1 bg-white text-right font-bold text-xs ${it.included ? 'opacity-50' : ''}" />
@@ -4170,14 +4308,31 @@ function renderEditInvoiceRows() {
   updateEditInvoicePreview();
 }
 
+function onEditInvoiceNameInput(idx, val) {
+  editingInvDraftItems[idx].name = val;
+  if (!editingInvDraftItems[idx]._foodTouched) {
+    const autoFood = isFolioFood({ name: val });
+    editingInvDraftItems[idx].isFood = autoFood;
+    const cb = document.getElementById(`ei-row-food-${idx}`);
+    if (cb) cb.checked = autoFood;
+  }
+  updateEditInvoicePreview();
+}
+
 function addEditInvoiceRow() {
-  editingInvDraftItems.push({ name: "", qty: 1, totalLKR: 0, included: false });
+  editingInvDraftItems.push({ name: "", qty: 1, totalLKR: 0, included: false, isFood: true, isLaundry: false, itemType: "" });
   renderEditInvoiceRows();
 }
 
 function removeEditInvoiceRow(idx) {
   editingInvDraftItems.splice(idx, 1);
   renderEditInvoiceRows();
+}
+
+function toggleEditInvoiceRowFood(idx, checked) {
+  editingInvDraftItems[idx].isFood = checked;
+  editingInvDraftItems[idx]._foodTouched = true;
+  updateEditInvoicePreview();
 }
 
 function toggleEditInvoiceRowInc(idx, checked) {
@@ -4192,13 +4347,17 @@ function computeEditInvoiceScBaseLKR(items, scope) {
     const amt = Number(it.totalLKR) || 0;
     const nm = String(it.name || "");
     if (isFolioLaundry(it) || isFolioExperience(it) || /less:\s*advance/i.test(nm)) return s;
-    if (scope === "food" && /\bstay\b/i.test(nm)) return s;
-    return s + amt;
+    if (scope === "food") {
+      return it.isFood ? s + amt : s;
+    }
+    if (it.isFood || isFolioRoomStay(it)) return s + amt;
+    return s;
   }, 0);
 }
 
 function updateEditInvoicePreview() {
   const subLKR = editingInvDraftItems.reduce((s, it) => s + (it.included ? 0 : (Number(it.totalLKR) || 0)), 0);
+  const foodLKR = editingInvDraftItems.reduce((s, it) => s + (!it.included && it.isFood ? (Number(it.totalLKR) || 0) : 0), 0);
   const scOn = document.getElementById("ei-sc")?.checked;
   const scPct = Math.max(0, Math.min(50, Number(document.getElementById("ei-sc-pct")?.value) || 0));
   const scScope = document.getElementById("ei-sc-scope")?.value || "food";
@@ -4208,9 +4367,11 @@ function updateEditInvoicePreview() {
   const curr = document.getElementById("ei-curr")?.value || "LKR";
 
   const scEl = document.getElementById("ei-sc-val");
+  const fEl = document.getElementById("ei-food-summary");
   const cEl = document.getElementById("ei-total-curr");
   const lEl = document.getElementById("ei-total-lkr");
   if (scEl) scEl.textContent = fmtMoney(scLKR);
+  if (fEl) fEl.textContent = `🍽️ Food Total: ${fmtMoney(Math.max(0, foodLKR))} • Subtotal: ${fmtMoney(Math.max(0, subLKR))}${scOn ? ` • SC (${scPct}%): ${fmtMoney(scLKR)}` : ''}`;
   if (cEl) cEl.textContent = fmtMoney(fromLKR(totLKR, curr), curr);
   if (lEl) lEl.textContent = fmtMoney(totLKR, "LKR");
 }
@@ -4224,6 +4385,9 @@ function saveEditedInvoice(invId) {
       name: (it.name || "Item").trim(),
       qty: it.qty || 1,
       included: !!it.included,
+      isFood: !!it.isFood,
+      isLaundry: isFolioLaundry(it),
+      itemType: isFolioRoomStay(it) ? "room" : (it.itemType || ""),
       totalLKR: it.included ? 0 : Math.round(Number(it.totalLKR) || 0)
     }));
 
@@ -4249,7 +4413,7 @@ function saveEditedInvoice(invId) {
   inv.items = cleanedItems;
   inv.subtotalLKR = subtotalLKR;
   inv.serviceChargeLKR = serviceChargeLKR;
-  inv.serviceChargeLabel = scOn ? (scScope === "all" ? `Service Charge (${scPct}% - Room & Food)` : `Service Charge (${scPct}% - Food Only)`) : "";
+  inv.serviceChargeLabel = scOn ? (scScope === "all" ? `Service Charge (${scPct}% - Room & Food)` : `Service Charge (${scPct}% on Food)`) : "";
   inv.totalLKR = totalLKR;
   inv.totalInCurrency = fromLKR(totalLKR, curr);
 
