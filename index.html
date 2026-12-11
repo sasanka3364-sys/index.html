@@ -1717,7 +1717,7 @@ function openCabanaModal(id) {
 
   const g = c.guest;
   const calc = computeCabanaSummary(c);
-  const { roomTotalLKR, subtotalBeforeScLKR, checkoutScLKR, checkoutScLabel, advLKR, grandLKR, scEnabled, scPct, scScope } = calc;
+  const { roomTotalLKR, foodFolioLKR, laundryFolioLKR, subtotalBeforeScLKR, checkoutScLKR, checkoutScLabel, advLKR, grandLKR, scEnabled, scPct, scScope } = calc;
 
   openModal(`
     <div class="flex justify-between items-start mb-3">
@@ -1787,13 +1787,13 @@ function openCabanaModal(id) {
           <input type="number" id="co-sc-pct" value="${scPct}" min="0" max="50" step="0.5" onchange="updateCabanaServiceCharge(${c.id})" class="w-14 border rounded-lg px-1.5 py-1 text-center font-bold bg-white" />
           <span class="font-bold text-slate-600">%</span>
           <select id="co-sc-scope" onchange="updateCabanaServiceCharge(${c.id})" class="border rounded-lg px-2 py-1 font-semibold bg-white text-[11px]">
+            <option value="food" ${scScope==='food'?'selected':''}>Food Only</option>
             <option value="all" ${scScope==='all'?'selected':''}>Room + Food</option>
             <option value="room" ${scScope==='room'?'selected':''}>Room Only</option>
-            <option value="food" ${scScope==='food'?'selected':''}>Food Only</option>
           </select>
         </div>
       </div>
-      ${scEnabled ? `<div class="text-[11px] text-amber-900">Visible on bill as <strong>${esc(checkoutScLabel)}</strong>: <strong>${fmtMoney(checkoutScLKR)}</strong></div>` : `<div class="text-[10px] text-slate-500">Tick to clearly show Service Charge on the guest's bill (no hidden charges).</div>`}
+      ${scEnabled ? `<div class="text-[11px] text-amber-900">Visible on bill as <strong>${esc(checkoutScLabel)}</strong>: <strong>${fmtMoney(checkoutScLKR)}</strong>${scScope==='food' ? ` <span class="text-slate-600">(Food: ${fmtMoney(Math.max(0, foodFolioLKR))}${laundryFolioLKR > 0 ? ' • Laundry excluded' : ''})</span>` : (laundryFolioLKR > 0 ? ' <span class="text-slate-600">(Laundry excluded)</span>' : '')}</div>` : `<div class="text-[10px] text-slate-500">Applies to Food Only by default (Laundry & Experiences are never charged Service Charge).</div>`}
     </div>
 
     <div class="grid grid-cols-2 gap-2 text-xs mb-4">
@@ -2060,6 +2060,10 @@ function openAddCustomFolioModal(cabanaId) {
         <label class="text-xs font-bold text-slate-500">Note (Optional)</label>
         <input name="guestNote" placeholder="Optional note" class="w-full border rounded-xl p-2 mt-0.5" />
       </div>
+      <label class="flex items-center gap-2 text-xs font-bold text-slate-700 bg-slate-50 border rounded-xl p-2.5 cursor-pointer">
+        <input type="checkbox" name="isFoodItem" class="accent-teal-600 w-4 h-4" />
+        <span>Food Item (Include in Food Service Charge)</span>
+      </label>
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" onclick="openCabanaModal(${c.id})" class="px-4 py-2 rounded-xl bg-slate-200 font-bold">Back</button>
         <button type="submit" class="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold">✅ Add to Bill</button>
@@ -2073,11 +2077,13 @@ function submitAddCustomFolio(e, cabanaId) {
   const c = state.cabanas.find(x => x.id === cabanaId);
   if (!c) return;
   const fd = new FormData(e.target);
+  const isFoodItem = fd.get("isFoodItem") === "on";
   c.folio.push({
     date: todayISO(),
     desc: fd.get("desc").trim(),
     qty: 1,
     included: false,
+    excludeSC: !isFoodItem,
     totalLKR: Math.round(Number(fd.get("totalLKR")) || 0),
     guestNote: fd.get("guestNote").trim()
   });
@@ -2126,7 +2132,29 @@ function markCabanaAvailable(id) {
 
 function isFolioServiceCharge(f) {
   if (!f) return false;
-  return !!f.isServiceCharge || /service\s*charge/i.test(String(f.desc || ""));
+  return !!f.isServiceCharge || /service\s*charge/i.test(String(f.desc || f.name || ""));
+}
+
+function isFolioLaundry(f) {
+  if (!f) return false;
+  return !!f.isLaundry || !!f.laundryOrderId || /laundry/i.test(String(f.desc || f.name || ""));
+}
+
+function isFolioExperience(f) {
+  if (!f) return false;
+  if (f.category === "Experiences") return true;
+  const desc = String(f.desc || f.name || "").toLowerCase();
+  if (!desc) return false;
+  return (state.menu || []).some(m => m.category === "Experiences" && m.name && desc.includes(String(m.name).toLowerCase()));
+}
+
+function isFolioFood(f) {
+  if (!f) return false;
+  if (isFolioServiceCharge(f)) return false;
+  if (isFolioLaundry(f)) return false;
+  if (isFolioExperience(f)) return false;
+  if (f.excludeSC) return false;
+  return true;
 }
 
 function computeCabanaSummary(c) {
@@ -2136,24 +2164,27 @@ function computeCabanaSummary(c) {
   const regularFolio = folio.filter(f => !isFolioServiceCharge(f));
   const scFolio = folio.filter(f => isFolioServiceCharge(f));
   const regularFolioLKR = regularFolio.reduce((s, f) => s + (Number(f.totalLKR) || 0), 0);
+  const foodFolioLKR = regularFolio.filter(f => isFolioFood(f)).reduce((s, f) => s + (Number(f.totalLKR) || 0), 0);
+  const laundryFolioLKR = regularFolio.filter(f => isFolioLaundry(f)).reduce((s, f) => s + (Number(f.totalLKR) || 0), 0);
   const folioScLKR = scFolio.reduce((s, f) => s + (Number(f.totalLKR) || 0), 0);
   const advLKR = Number(g.advancePaidLKR) || 0;
 
   const scEnabled = !!g.scEnabled;
   const scPct = g.scPct !== undefined && g.scPct !== "" ? Number(g.scPct) : 10;
-  const scScope = g.scScope || "all";
+  const scScope = g.scScope || "food";
   let checkoutScLKR = 0;
-  let checkoutScLabel = `Service Charge (${scPct}%)`;
+  let checkoutScLabel = `Service Charge (${scPct}% - Food Only)`;
 
   if (scEnabled && scPct > 0) {
     const baseLKR = scScope === "room"
       ? Math.max(0, roomTotalLKR)
-      : scScope === "food"
-      ? Math.max(0, regularFolioLKR)
-      : Math.max(0, roomTotalLKR + regularFolioLKR);
+      : scScope === "all"
+      ? Math.max(0, roomTotalLKR + foodFolioLKR)
+      : Math.max(0, foodFolioLKR);
     checkoutScLKR = Math.round(baseLKR * (scPct / 100));
-    if (scScope === "room") checkoutScLabel = `Service Charge (${scPct}% - Room)`;
-    else if (scScope === "food") checkoutScLabel = `Service Charge (${scPct}% - Food/Extras)`;
+    if (scScope === "room") checkoutScLabel = `Service Charge (${scPct}% - Room Only)`;
+    else if (scScope === "all") checkoutScLabel = `Service Charge (${scPct}% - Room & Food)`;
+    else checkoutScLabel = `Service Charge (${scPct}% - Food Only)`;
   }
 
   const subtotalBeforeScLKR = roomTotalLKR + regularFolioLKR;
@@ -2165,6 +2196,8 @@ function computeCabanaSummary(c) {
     regularFolio,
     scFolio,
     regularFolioLKR,
+    foodFolioLKR,
+    laundryFolioLKR,
     folioScLKR,
     advLKR,
     scEnabled,
@@ -2183,7 +2216,7 @@ function updateCabanaServiceCharge(cabanaId) {
   if (!c || !c.guest) return;
   const en = !!document.getElementById("co-sc-toggle")?.checked;
   const pct = Math.max(0, Math.min(50, Number(document.getElementById("co-sc-pct")?.value) || 0));
-  const scope = document.getElementById("co-sc-scope")?.value || "all";
+  const scope = document.getElementById("co-sc-scope")?.value || "food";
   c.guest.scEnabled = en;
   c.guest.scPct = pct;
   c.guest.scScope = scope;
@@ -2449,11 +2482,15 @@ function openGroupCheckoutModal(primaryCabanaId = null) {
     <div class="bg-amber-50/70 border border-amber-200 rounded-xl p-2.5 text-xs mb-3 flex flex-wrap items-center justify-between gap-2">
       <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
         <input type="checkbox" id="grp-sc-toggle" onchange="updateGroupCheckoutPreview()" class="accent-teal-600 w-4 h-4" />
-        <span>Add Combined Service Charge</span>
+        <span>Add Service Charge</span>
       </label>
       <div class="flex items-center gap-1.5">
         <input type="number" id="grp-sc-pct" value="10" min="0" max="50" step="0.5" oninput="updateGroupCheckoutPreview()" class="w-14 border rounded-lg px-1.5 py-1 text-center font-bold bg-white" />
         <span class="font-bold text-slate-600">%</span>
+        <select id="grp-sc-scope" onchange="updateGroupCheckoutPreview()" class="border rounded-lg px-2 py-1 font-semibold bg-white text-[11px]">
+          <option value="food" selected>Food Only</option>
+          <option value="all">Room + Food</option>
+        </select>
       </div>
     </div>
 
@@ -2481,6 +2518,7 @@ function updateGroupCheckoutPreview() {
   const curr = document.getElementById("grp-curr")?.value || "LKR";
   const grpScOn = !!document.getElementById("grp-sc-toggle")?.checked;
   const grpScPct = Math.max(0, Math.min(50, Number(document.getElementById("grp-sc-pct")?.value) || 0));
+  const grpScScope = document.getElementById("grp-sc-scope")?.value || "food";
 
   if (selected.length === 0) {
     box.innerHTML = `<div class="text-amber-300 text-center py-1">Select at least one cabana above to calculate combined total.</div>`;
@@ -2488,6 +2526,8 @@ function updateGroupCheckoutPreview() {
   }
 
   let baseChargesLKR = 0;
+  let foodOnlyTotalLKR = 0;
+  let roomAndFoodTotalLKR = 0;
   let totalAdvLKR = 0;
   let existingScLKR = 0;
   const lines = [];
@@ -2495,6 +2535,8 @@ function updateGroupCheckoutPreview() {
     const g = c.guest;
     const calc = computeCabanaSummary(c);
     baseChargesLKR += calc.subtotalBeforeScLKR;
+    foodOnlyTotalLKR += Math.max(0, calc.foodFolioLKR);
+    roomAndFoodTotalLKR += Math.max(0, calc.roomTotalLKR + calc.foodFolioLKR);
     totalAdvLKR += calc.advLKR;
     existingScLKR += grpScOn ? calc.folioScLKR : calc.totalScLKR;
     const roomDisp = calc.subtotalBeforeScLKR - calc.advLKR;
@@ -2504,8 +2546,11 @@ function updateGroupCheckoutPreview() {
     </div>`);
   });
 
-  const combinedScLKR = grpScOn ? Math.round(Math.max(0, baseChargesLKR) * (grpScPct / 100)) + existingScLKR : existingScLKR;
-  const scLabel = grpScOn ? `Service Charge (${grpScPct}%)` : "Service Charge";
+  const scBaseLKR = grpScScope === "all" ? roomAndFoodTotalLKR : foodOnlyTotalLKR;
+  const combinedScLKR = grpScOn ? Math.round(Math.max(0, scBaseLKR) * (grpScPct / 100)) + existingScLKR : existingScLKR;
+  const scLabel = grpScOn
+    ? (grpScScope === "all" ? `Service Charge (${grpScPct}% - Room & Food)` : `Service Charge (${grpScPct}% - Food Only)`)
+    : "Service Charge (Food Only)";
   const subAfterAdvLKR = Math.max(0, baseChargesLKR - totalAdvLKR);
   const grandLKR = Math.max(0, subAfterAdvLKR + combinedScLKR);
 
@@ -2538,17 +2583,20 @@ function confirmGroupCheckout() {
   const pay = document.getElementById("grp-pay")?.value || "Cash";
   const grpScOn = !!document.getElementById("grp-sc-toggle")?.checked;
   const grpScPct = Math.max(0, Math.min(50, Number(document.getElementById("grp-sc-pct")?.value) || 0));
+  const grpScScope = document.getElementById("grp-sc-scope")?.value || "food";
 
   const items = [];
   let totalPax = 0;
-  let baseChargesLKR = 0;
+  let foodOnlyTotalLKR = 0;
+  let roomAndFoodTotalLKR = 0;
   let existingScLKR = 0;
 
   selected.forEach(c => {
     const g = c.guest;
     const calc = computeCabanaSummary(c);
     totalPax += Number(g.pax) || 1;
-    baseChargesLKR += calc.subtotalBeforeScLKR;
+    foodOnlyTotalLKR += Math.max(0, calc.foodFolioLKR);
+    roomAndFoodTotalLKR += Math.max(0, calc.roomTotalLKR + calc.foodFolioLKR);
     existingScLKR += grpScOn ? calc.folioScLKR : calc.totalScLKR;
 
     items.push({
@@ -2576,8 +2624,11 @@ function confirmGroupCheckout() {
   });
 
   const subtotalLKR = Math.max(0, items.reduce((s, x) => s + x.totalLKR, 0));
-  const serviceChargeLKR = grpScOn ? Math.round(Math.max(0, baseChargesLKR) * (grpScPct / 100)) + existingScLKR : existingScLKR;
-  const serviceChargeLabel = grpScOn ? `Service Charge (${grpScPct}%)` : "Service Charge (10%)";
+  const scBaseLKR = grpScScope === "all" ? roomAndFoodTotalLKR : foodOnlyTotalLKR;
+  const serviceChargeLKR = grpScOn ? Math.round(Math.max(0, scBaseLKR) * (grpScPct / 100)) + existingScLKR : existingScLKR;
+  const serviceChargeLabel = grpScOn
+    ? (grpScScope === "all" ? `Service Charge (${grpScPct}% - Room & Food)` : `Service Charge (${grpScPct}% - Food Only)`)
+    : "Service Charge (10% - Food Only)";
   const totalLKR = Math.max(0, subtotalLKR + serviceChargeLKR);
   const cabanaNames = selected.map(c => c.name).join(", ");
 
@@ -3292,7 +3343,7 @@ function addToCart(menuId) {
 
   const existing = posCart.find(x => x.menuId === menuId && x.included === autoInc);
   if (existing) existing.qty++;
-  else posCart.push({ menuId: m.id, name: m.name, unitLKR: m.priceLKR, qty: 1, included: autoInc });
+  else posCart.push({ menuId: m.id, name: m.name, category: m.category, unitLKR: m.priceLKR, qty: 1, included: autoInc });
   renderCart();
 }
 
@@ -3334,8 +3385,9 @@ function renderCart() {
   }
 
   const subLKR = posCart.reduce((s, i) => s + (i.included ? 0 : i.unitLKR * i.qty), 0);
+  const foodSubLKR = posCart.reduce((s, i) => s + (i.included || i.category === "Experiences" ? 0 : i.unitLKR * i.qty), 0);
   const scOn = document.getElementById("pos-sc-toggle").checked;
-  const scLKR = scOn ? Math.round(subLKR * 0.10) : 0;
+  const scLKR = scOn ? Math.round(foodSubLKR * 0.10) : 0;
   const totLKR = subLKR + scLKR;
   const curr = document.getElementById("pos-currency").value;
 
@@ -3352,13 +3404,14 @@ function postToCabana() {
   const note = document.getElementById("pos-guest-note").value.trim();
   const scOn = document.getElementById("pos-sc-toggle").checked;
 
-  let orderSubLKR = 0;
+  let orderFoodSubLKR = 0;
   posCart.forEach(item => {
     const lineLKR = item.included ? 0 : item.unitLKR * item.qty;
-    orderSubLKR += lineLKR;
+    if (item.category !== "Experiences") orderFoodSubLKR += lineLKR;
     cab.folio.push({
       date: todayISO(),
       desc: `${item.name} ×${item.qty}`,
+      category: item.category || "Meals",
       qty: item.qty,
       included: item.included,
       totalLKR: lineLKR,
@@ -3366,11 +3419,11 @@ function postToCabana() {
     });
   });
 
-  if (scOn && orderSubLKR > 0) {
-    const scLKR = Math.round(orderSubLKR * 0.10);
+  if (scOn && orderFoodSubLKR > 0) {
+    const scLKR = Math.round(orderFoodSubLKR * 0.10);
     cab.folio.push({
       date: todayISO(),
-      desc: "Service Charge (10%)",
+      desc: "Service Charge (10% - Food Only)",
       qty: 1,
       included: false,
       isServiceCharge: true,
@@ -3397,12 +3450,14 @@ function payPosNow() {
 
   const items = posCart.map(i => ({
     name: `${i.name} ×${i.qty}`,
+    category: i.category || "Meals",
     qty: i.qty,
     included: i.included,
     totalLKR: i.included ? 0 : i.unitLKR * i.qty
   }));
   const subtotalLKR = items.reduce((s, i) => s + i.totalLKR, 0);
-  const serviceChargeLKR = document.getElementById("pos-sc-toggle").checked ? Math.round(subtotalLKR * 0.10) : 0;
+  const foodSubtotalLKR = items.reduce((s, i) => s + (i.category === "Experiences" ? 0 : i.totalLKR), 0);
+  const serviceChargeLKR = document.getElementById("pos-sc-toggle").checked ? Math.round(foodSubtotalLKR * 0.10) : 0;
   const totalLKR = subtotalLKR + serviceChargeLKR;
 
   const inv = createInvoice({
@@ -3414,7 +3469,7 @@ function payPosNow() {
     items,
     subtotalLKR,
     serviceChargeLKR,
-    serviceChargeLabel: "Service Charge (10%)",
+    serviceChargeLabel: "Service Charge (10% - Food Only)",
     totalLKR,
     currency: curr,
     paymentMethod: pay
@@ -4058,9 +4113,13 @@ function openEditInvoiceModal(invId) {
           <input id="ei-sc" type="checkbox" ${inv.serviceChargeLKR > 0 ? 'checked' : ''} onchange="updateEditInvoicePreview()" class="accent-teal-600 w-4 h-4" />
           <span>Service Charge</span>
         </label>
-        <div class="flex items-center gap-2">
-          <input id="ei-sc-pct" type="number" min="0" max="50" step="0.5" value="${inv.serviceChargeLKR > 0 && inv.subtotalLKR > 0 ? Math.round((inv.serviceChargeLKR / inv.subtotalLKR) * 1000) / 10 : 10}" oninput="updateEditInvoicePreview()" class="w-14 border rounded-lg px-1.5 py-0.5 text-center font-bold bg-white" />
+        <div class="flex flex-wrap items-center gap-1.5">
+          <input id="ei-sc-pct" type="number" min="0" max="50" step="0.5" value="10" oninput="updateEditInvoicePreview()" class="w-14 border rounded-lg px-1.5 py-0.5 text-center font-bold bg-white" />
           <span class="font-bold text-slate-500">%</span>
+          <select id="ei-sc-scope" onchange="updateEditInvoicePreview()" class="border rounded-lg px-1.5 py-0.5 font-semibold bg-white text-[11px]">
+            <option value="food" ${!/room\s*&|full/i.test(inv.serviceChargeLabel || '') ? 'selected' : ''}>Food Only</option>
+            <option value="all" ${/room\s*&|full/i.test(inv.serviceChargeLabel || '') ? 'selected' : ''}>Room + Food</option>
+          </select>
           <span id="ei-sc-val" class="font-mono font-bold text-slate-800 ml-1">Rs. 0</span>
         </div>
       </div>
@@ -4127,11 +4186,24 @@ function toggleEditInvoiceRowInc(idx, checked) {
   renderEditInvoiceRows();
 }
 
+function computeEditInvoiceScBaseLKR(items, scope) {
+  return items.reduce((s, it) => {
+    if (it.included) return s;
+    const amt = Number(it.totalLKR) || 0;
+    const nm = String(it.name || "");
+    if (isFolioLaundry(it) || isFolioExperience(it) || /less:\s*advance/i.test(nm)) return s;
+    if (scope === "food" && /\bstay\b/i.test(nm)) return s;
+    return s + amt;
+  }, 0);
+}
+
 function updateEditInvoicePreview() {
   const subLKR = editingInvDraftItems.reduce((s, it) => s + (it.included ? 0 : (Number(it.totalLKR) || 0)), 0);
   const scOn = document.getElementById("ei-sc")?.checked;
   const scPct = Math.max(0, Math.min(50, Number(document.getElementById("ei-sc-pct")?.value) || 0));
-  const scLKR = scOn ? Math.round(Math.max(0, subLKR) * (scPct / 100)) : 0;
+  const scScope = document.getElementById("ei-sc-scope")?.value || "food";
+  const scBaseLKR = computeEditInvoiceScBaseLKR(editingInvDraftItems, scScope);
+  const scLKR = scOn ? Math.round(Math.max(0, scBaseLKR) * (scPct / 100)) : 0;
   const totLKR = Math.max(0, subLKR + scLKR);
   const curr = document.getElementById("ei-curr")?.value || "LKR";
 
@@ -4162,7 +4234,9 @@ function saveEditedInvoice(invId) {
   const subtotalLKR = cleanedItems.reduce((s, it) => s + it.totalLKR, 0);
   const scOn = document.getElementById("ei-sc")?.checked;
   const scPct = Math.max(0, Math.min(50, Number(document.getElementById("ei-sc-pct")?.value) || 0));
-  const serviceChargeLKR = scOn ? Math.round(Math.max(0, subtotalLKR) * (scPct / 100)) : 0;
+  const scScope = document.getElementById("ei-sc-scope")?.value || "food";
+  const scBaseLKR = computeEditInvoiceScBaseLKR(cleanedItems, scScope);
+  const serviceChargeLKR = scOn ? Math.round(Math.max(0, scBaseLKR) * (scPct / 100)) : 0;
   const totalLKR = Math.max(0, subtotalLKR + serviceChargeLKR);
   const curr = document.getElementById("ei-curr")?.value || "LKR";
 
@@ -4175,7 +4249,7 @@ function saveEditedInvoice(invId) {
   inv.items = cleanedItems;
   inv.subtotalLKR = subtotalLKR;
   inv.serviceChargeLKR = serviceChargeLKR;
-  inv.serviceChargeLabel = scOn ? `Service Charge (${scPct}%)` : "";
+  inv.serviceChargeLabel = scOn ? (scScope === "all" ? `Service Charge (${scPct}% - Room & Food)` : `Service Charge (${scPct}% - Food Only)`) : "";
   inv.totalLKR = totalLKR;
   inv.totalInCurrency = fromLKR(totalLKR, curr);
 
