@@ -114,9 +114,10 @@
 
       <button onclick="switchTab('laundry')" id="nav-laundry" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left transition tab-idle">
         <div>
-          <div class="font-semibold text-sm">🧺 Laundry & Linen</div>
-          <div class="text-[10px] opacity-80">ඇඳ ඇතිරිලි සහ තුවා</div>
+          <div class="font-semibold text-sm">🧺 Guest Laundry & Linen</div>
+          <div class="text-[10px] opacity-80">අමුත්තන්ගේ රෙදි සේදීම සහ ලිනන්</div>
         </div>
+        <span id="badge-laundry" class="text-xs bg-sky-500 text-white px-2 py-0.5 rounded-full font-bold hidden">0</span>
       </button>
 
       <button onclick="switchTab('cashbook')" id="nav-cashbook" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left transition tab-idle">
@@ -197,6 +198,7 @@
           <button onclick="switchTab('pos')" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-xl text-sm font-semibold">+ New POS Bill</button>
           <button onclick="switchTab('cashbook')" class="bg-amber-500 hover:bg-amber-600 text-slate-900 px-4 py-2 rounded-xl text-sm font-semibold">+ Add Expense</button>
           <button onclick="switchTab('inventory')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">📦 Stock & Photos</button>
+          <button onclick="openGuestLaundryModal()" class="bg-sky-600 hover:bg-sky-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">+ 🧺 Guest Laundry</button>
           <button onclick="switchTab('zreport')" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">📋 Z Report</button>
         </div>
 
@@ -460,21 +462,63 @@
         </div>
       </section>
 
-      <!-- 7. LAUNDRY & LINEN -->
-      <section id="view-laundry" class="hidden space-y-4">
-        <div class="flex flex-wrap justify-between items-center gap-2">
-          <h3 class="font-bold text-slate-800">Bedsheets, Towels & Laundry Tracker</h3>
-          <div class="flex gap-2">
-            <button onclick="requireOwner(() => clearAllLinen())" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-2 rounded-xl text-xs font-bold">🗑️ Clear Linen</button>
-            <button onclick="openAddLinenModal()" class="bg-teal-600 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold">+ Add Linen Item</button>
+      <!-- 7. GUEST LAUNDRY & HOTEL LINEN -->
+      <section id="view-laundry" class="hidden space-y-6">
+        <!-- GUEST LAUNDRY SERVICE (MANUAL PRICE -> FINAL BILL) -->
+        <div class="space-y-3">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap justify-between items-center gap-3">
+            <div>
+              <h3 class="font-bold text-slate-900 text-base">🧺 Guest Laundry Service (Add to Final Bill)</h3>
+              <p class="text-xs text-slate-500">Manual pricing (no fixed price) — add guest clothes to their Cabana final bill or settle immediately.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="gl-filter" onchange="renderLaundry()" class="border rounded-xl px-3 py-2 text-xs font-bold bg-slate-50">
+                <option value="ALL">All Orders</option>
+                <option value="ACTIVE">On Cabana Bill (Unbilled)</option>
+                <option value="WASHING">Washing / Pending</option>
+                <option value="BILLED">Billed / Paid</option>
+              </select>
+              <button onclick="openGuestLaundryModal()" class="bg-sky-600 hover:bg-sky-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold shadow-sm">+ Add Guest Laundry</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3" id="guest-laundry-kpis"></div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                <tr>
+                  <th class="p-3">Date & Status</th>
+                  <th class="p-3">Cabana / Guest</th>
+                  <th class="p-3">Clothes / Details</th>
+                  <th class="p-3 text-right">Manual Price</th>
+                  <th class="p-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="guest-laundry-tbody" class="divide-y"></tbody>
+            </table>
           </div>
         </div>
 
-        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3" id="linen-cards"></div>
+        <!-- HOTEL LINEN & TOWEL TRACKER -->
+        <div class="space-y-3 pt-2 border-t border-slate-200">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <div>
+              <h3 class="font-bold text-slate-800">🛏️ Hotel Bedsheets, Towels & Linen Tracker</h3>
+              <p class="text-xs text-slate-500">Track resort linen sent to and returned from laundry.</p>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="requireOwner(() => clearAllLinen())" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-2 rounded-xl text-xs font-bold">🗑️ Clear Linen</button>
+              <button onclick="openAddLinenModal()" class="bg-teal-600 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold">+ Add Linen Item</button>
+            </div>
+          </div>
 
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-          <h3 class="font-bold text-sm mb-2">Laundry Out / In History</h3>
-          <div id="laundry-logs" class="space-y-1.5 text-xs max-h-64 overflow-y-auto"></div>
+          <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3" id="linen-cards"></div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+            <h3 class="font-bold text-sm mb-2">Hotel Linen Laundry Out / In History</h3>
+            <div id="laundry-logs" class="space-y-1.5 text-xs max-h-64 overflow-y-auto"></div>
+          </div>
         </div>
       </section>
 
@@ -677,6 +721,7 @@ function createCleanState() {
     linen: [],
     laundryLogs: [],
     expenses: [],
+    guestLaundry: [],
     zReports: []
   };
 }
@@ -723,6 +768,7 @@ function normalizeState(raw) {
     linen: Array.isArray(raw.linen) ? raw.linen : [],
     laundryLogs: Array.isArray(raw.laundryLogs) ? raw.laundryLogs : [],
     expenses: Array.isArray(raw.expenses) ? raw.expenses : [],
+    guestLaundry: Array.isArray(raw.guestLaundry) ? raw.guestLaundry : [],
     zSeq: Number(raw.zSeq) || 101,
     zReports: Array.isArray(raw.zReports) ? raw.zReports : []
   };
@@ -1203,7 +1249,7 @@ function switchTab(tab) {
     pos: "Restaurant, Experiences & POS",
     invoices: "Invoices & WhatsApp Receipts",
     inventory: "Kitchen & Soap Stock",
-    laundry: "Laundry & Linen Tracker",
+    laundry: "Guest Laundry & Hotel Linen",
     cashbook: "Cashbook & Profit/Loss",
     zreport: "Z Reports (EOD • EOM • EOY)"
   };
@@ -1248,6 +1294,13 @@ function renderAll() {
   const bLow = document.getElementById("badge-low");
   bLow.textContent = lowItems.length;
   bLow.classList.toggle("hidden", lowItems.length === 0);
+
+  const activeGuestLaundry = (state.guestLaundry || []).filter(g => !g.billed && g.status === "Washing");
+  const bLau = document.getElementById("badge-laundry");
+  if (bLau) {
+    bLau.textContent = activeGuestLaundry.length;
+    bLau.classList.toggle("hidden", activeGuestLaundry.length === 0);
+  }
 
   const locked = !isOwnerAccess();
   document.getElementById("nav-lock-icon").classList.toggle("hidden", !locked);
@@ -1691,11 +1744,13 @@ function openCabanaModal(id) {
       ${(c.folio || []).length === 0 ? `<div class="text-slate-400">No extra Restaurant/Experience charges yet.</div>` :
         c.folio.map((f, idx) => {
           const isSc = isFolioServiceCharge(f);
-          return `<div class="flex justify-between items-center border-t pt-1.5 gap-2 ${isSc ? 'text-amber-800 font-semibold' : ''}">
-          <span class="min-w-0">${isSc ? '🧾 ' : ''}${esc(f.desc)} ${f.guestNote ? `<em class="text-indigo-600">(${esc(f.guestNote)})</em>` : ''} ${f.included ? '<span class="text-emerald-600 font-bold">[Included]</span>' : ''}</span>
+          const isLau = !!f.isLaundry;
+          const isPendingPrice = isLau && !f.included && (Number(f.totalLKR) || 0) === 0;
+          return `<div class="flex justify-between items-center border-t pt-1.5 gap-2 ${isSc ? 'text-amber-800 font-semibold' : isLau ? 'text-sky-900' : ''}">
+          <span class="min-w-0">${isSc ? '🧾 ' : isLau ? '🧺 ' : ''}${esc(f.desc)} ${f.guestNote ? `<em class="text-indigo-600">(${esc(f.guestNote)})</em>` : ''} ${f.included ? '<span class="text-emerald-600 font-bold">[Included]</span>' : ''} ${isPendingPrice ? '<span class="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-bold ml-1">Enter Price ✏️</span>' : ''}</span>
           <span class="flex items-center gap-1 shrink-0">
             <span class="font-semibold">${fmtMoney(f.totalLKR)}</span>
-            <button onclick="openEditFolioItemModal(${c.id}, ${idx})" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-bold" title="Edit price / item">✏️</button>
+            <button onclick="${isLau && f.laundryOrderId ? `openGuestLaundryModal(${c.id}, '${f.laundryOrderId}')` : `openEditFolioItemModal(${c.id}, ${idx})`}" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-1.5 py-0.5 rounded text-[10px] font-bold" title="Edit price / item">✏️</button>
             <button onclick="removeFolioItem(${c.id}, ${idx})" class="text-rose-500 hover:text-rose-700 font-bold text-xs px-1" title="Remove item">✕</button>
           </span>
         </div>`;
@@ -1762,8 +1817,11 @@ function openCabanaModal(id) {
     </div>
 
     <div class="flex flex-wrap justify-between gap-2">
-      <button onclick="closeModal(); document.getElementById('pos-target').value='${c.id}'; switchTab('pos');" class="px-3 py-2 rounded-xl bg-indigo-100 text-indigo-800 text-xs font-bold">+ Add Food / Activity</button>
-      <button onclick="checkoutCabana(${c.id})" class="px-5 py-2 rounded-xl bg-teal-600 text-white text-sm font-bold">✅ Checkout This Room</button>
+      <div class="flex flex-wrap gap-1.5">
+        <button onclick="closeModal(); document.getElementById('pos-target').value='${c.id}'; switchTab('pos');" class="px-3 py-2 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-xs font-bold">+ Food / Activity</button>
+        <button onclick="openGuestLaundryModal(${c.id})" class="px-3 py-2 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-200 text-xs font-bold">+ 🧺 Laundry</button>
+      </div>
+      <button onclick="checkoutCabana(${c.id})" class="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold">✅ Checkout This Room</button>
     </div>
     ${state.cabanas.filter(x => x.status === "occupied").length >= 2 ? `
     <div class="mt-2.5">
@@ -1782,6 +1840,7 @@ function cancelCabanaCheckIn(id) {
   const c = state.cabanas.find(x => x.id === id);
   if (!c || !c.guest) return;
   if (!confirm(`Cancel Check-In for ${c.name} (${c.guest.name})? This will make ${c.name} Available with NO bill or sale recorded.`)) return;
+  state.guestLaundry = (state.guestLaundry || []).filter(gl => !(gl.cabanaId === c.id && !gl.billed));
   c.status = "available";
   c.guest = null;
   c.folio = [];
@@ -1813,7 +1872,10 @@ function removeFolioItem(cabanaId, idx) {
   const c = state.cabanas.find(x => x.id === cabanaId);
   if (!c || !Array.isArray(c.folio)) return;
   if (!confirm("Remove this extra charge from the cabana bill?")) return;
-  c.folio.splice(idx, 1);
+  const removed = c.folio.splice(idx, 1)[0];
+  if (removed && removed.laundryOrderId) {
+    state.guestLaundry = (state.guestLaundry || []).filter(gl => gl.id !== removed.laundryOrderId);
+  }
   saveState();
   openCabanaModal(cabanaId);
   toast("🗑️ Item removed from cabana bill");
@@ -1964,6 +2026,14 @@ function submitEditFolioItem(e, cabanaId, idx) {
   c.folio[idx].guestNote = fd.get("guestNote").trim();
   c.folio[idx].included = inc;
   c.folio[idx].totalLKR = inc ? 0 : Math.round(Number(fd.get("totalLKR")) || 0);
+  if (c.folio[idx].laundryOrderId) {
+    const gl = (state.guestLaundry || []).find(x => x.id === c.folio[idx].laundryOrderId);
+    if (gl) {
+      gl.desc = c.folio[idx].desc.replace(/^Guest Laundry:\s*/i, "");
+      gl.amountLKR = c.folio[idx].totalLKR;
+      gl.origAmount = gl.currency === "LKR" ? gl.amountLKR : fromLKR(gl.amountLKR, gl.currency);
+    }
+  }
   saveState();
   openCabanaModal(cabanaId);
   toast("✅ Cabana bill item updated!");
@@ -2156,6 +2226,13 @@ function checkoutCabana(id) {
     totalLKR,
     currency: curr,
     paymentMethod: pay
+  });
+  (state.guestLaundry || []).forEach(gl => {
+    if (gl.cabanaId === c.id && !gl.billed) {
+      gl.billed = true;
+      gl.billNo = inv.billNo;
+      gl.status = "Delivered";
+    }
   });
   c.status = "cleaning";
   c.guest = null;
@@ -2520,6 +2597,13 @@ function confirmGroupCheckout() {
   });
 
   selected.forEach(c => {
+    (state.guestLaundry || []).forEach(gl => {
+      if (gl.cabanaId === c.id && !gl.billed) {
+        gl.billed = true;
+        gl.billNo = inv.billNo;
+        gl.status = "Delivered";
+      }
+    });
     c.status = "cleaning";
     c.guest = null;
     c.folio = [];
@@ -4357,13 +4441,84 @@ function saveEditedStockItem(e, id) {
   toast("✅ Stock Item Updated!");
 }
 
-// ==================== 7. LAUNDRY & LINEN ====================
+// ==================== 7. GUEST LAUNDRY (MANUAL PRICE) & HOTEL LINEN ====================
 function renderLaundry() {
+  // ---- A. Guest Laundry Tracker ----
+  const allGL = state.guestLaundry || [];
+  const filter = document.getElementById("gl-filter")?.value || "ALL";
+  const washingCount = allGL.filter(g => !g.billed && g.status === "Washing").length;
+  const onBillTotalLKR = allGL.filter(g => !g.billed).reduce((s, g) => s + (Number(g.amountLKR) || 0), 0);
+  const allTotalLKR = allGL.reduce((s, g) => s + (Number(g.amountLKR) || 0), 0);
+
+  const kpiEl = document.getElementById("guest-laundry-kpis");
+  if (kpiEl) {
+    kpiEl.innerHTML = `
+      <div class="bg-sky-50 border border-sky-200 p-3 rounded-2xl text-center">
+        <div class="text-[11px] font-bold text-sky-700">🧺 Washing / Pending</div>
+        <div class="text-xl font-black text-sky-900 mt-0.5">${washingCount}</div>
+      </div>
+      <div class="bg-amber-50 border border-amber-200 p-3 rounded-2xl text-center">
+        <div class="text-[11px] font-bold text-amber-800">🧾 On Cabana Bills</div>
+        <div class="text-base sm:text-xl font-black text-amber-950 mt-0.5">${fmtMoney(onBillTotalLKR)}</div>
+      </div>
+      <div class="bg-slate-900 text-white p-3 rounded-2xl text-center">
+        <div class="text-[11px] font-bold text-amber-400">💰 Total Laundry</div>
+        <div class="text-base sm:text-xl font-black text-emerald-400 mt-0.5">${fmtMoney(allTotalLKR)}</div>
+      </div>
+    `;
+  }
+
+  const rows = allGL.filter(g => {
+    if (filter === "ACTIVE") return !g.billed;
+    if (filter === "WASHING") return !g.billed && g.status === "Washing";
+    if (filter === "BILLED") return !!g.billed;
+    return true;
+  });
+
+  const glBody = document.getElementById("guest-laundry-tbody");
+  if (glBody) {
+    glBody.innerHTML = rows.length === 0
+      ? `<tr><td colspan="5" class="p-6 text-center text-slate-400 text-xs">No guest laundry orders yet. Tap <strong>+ Add Guest Laundry</strong> (or open any occupied Cabana → <strong>+ 🧺 Laundry</strong>) to enter a manual laundry charge for the final bill.</td></tr>`
+      : rows.map(g => {
+          const isPendingPrice = !g.billed && (Number(g.amountLKR) || 0) === 0;
+          const statusBtn = g.billed
+            ? `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">✅ Paid • ${esc(g.billNo || 'Billed')}</span>`
+            : `<button onclick="toggleGuestLaundryStatus('${g.id}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold ${g.status === 'Delivered' ? 'bg-teal-100 text-teal-800' : 'bg-sky-100 text-sky-800'}" title="Tap to switch Washing / Delivered">${g.status === 'Delivered' ? '✅ Ready / Delivered' : '🧺 Washing'}</button>`;
+
+          return `<tr class="hover:bg-slate-50">
+            <td class="p-3 text-xs">
+              <div class="text-slate-500 font-medium">${esc(g.date)}</div>
+              <div class="mt-1">${statusBtn}</div>
+            </td>
+            <td class="p-3">
+              <div class="font-bold text-slate-900 text-xs sm:text-sm">${esc(g.cabanaName)}</div>
+              <div class="text-xs text-slate-500">${esc(g.guestName)}</div>
+            </td>
+            <td class="p-3 text-xs">
+              <div class="font-semibold text-slate-800">${esc(g.desc)}</div>
+              ${g.qtyNote ? `<div class="text-[11px] text-slate-500">Qty / Weight: ${esc(g.qtyNote)}</div>` : ''}
+              ${!g.billed ? `<span class="inline-block mt-0.5 text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">On Final Bill</span>` : ''}
+            </td>
+            <td class="p-3 text-right whitespace-nowrap">
+              ${isPendingPrice
+                ? `<span class="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-1 rounded-lg">Price Pending</span>`
+                : `<div class="font-black text-slate-900">${fmtMoney(g.origAmount, g.currency)}</div>
+                   ${g.currency !== "LKR" ? `<div class="text-[10px] text-slate-400">${fmtMoney(g.amountLKR)}</div>` : ''}`}
+            </td>
+            <td class="p-3 text-right whitespace-nowrap space-x-1">
+              ${!g.billed ? `<button onclick="openGuestLaundryModal(${g.cabanaId || 'null'}, '${g.id}')" class="bg-amber-100 hover:bg-amber-200 text-amber-900 px-2.5 py-1 rounded-lg text-xs font-bold" title="Edit Manual Price / Details">✏️ Edit</button>` : ''}
+              <button onclick="requireOwner(() => deleteGuestLaundry('${g.id}'))" class="bg-rose-100 hover:bg-rose-200 text-rose-700 px-2 py-1 rounded-lg text-xs font-bold" title="Delete">🗑️</button>
+            </td>
+          </tr>`;
+        }).join("");
+  }
+
+  // ---- B. Hotel Linen Tracker ----
   document.getElementById("linen-cards").innerHTML = state.linen.length === 0
     ? `<div class="sm:col-span-2 lg:col-span-3 bg-white rounded-2xl p-6 border border-slate-200 text-center text-slate-400">
-         <div class="text-2xl mb-1">🧺</div>
-         <div class="font-semibold text-slate-600">No linen items added yet (0 items)</div>
-         <div class="text-xs mt-1">Click <strong>+ Add Linen Item</strong> to add your actual bedsheets & towels.</div>
+         <div class="text-2xl mb-1">🛏️</div>
+         <div class="font-semibold text-slate-600">No hotel linen items added yet (0 items)</div>
+         <div class="text-xs mt-1">Click <strong>+ Add Linen Item</strong> to track resort bedsheets & towels.</div>
        </div>`
     : state.linen.map(l => `
     <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
@@ -4384,19 +4539,307 @@ function renderLaundry() {
   `).join("");
 
   document.getElementById("laundry-logs").innerHTML = state.laundryLogs.length === 0
-    ? `<p class="text-slate-400">No laundry dispatches yet.</p>`
+    ? `<p class="text-slate-400">No hotel linen dispatches yet.</p>`
     : state.laundryLogs.slice(0, 30).map(l => `<div class="flex justify-between border-b pb-1">
         <span><strong class="${l.type==='OUT'?'text-amber-600':'text-teal-600'}">[${l.type==='OUT'?'SENT OUT':'RECEIVED IN'}]</strong> ${esc(l.itemName)} ×${l.qty} ${l.costLKR>0?`(${fmtMoney(l.costLKR)})`:''} ${esc(l.note||'')}</span>
         <span class="text-slate-400">${esc(l.date)}</span>
       </div>`).join("");
 }
 
+function setGuestLaundryPreset(text) {
+  const inp = document.getElementById("gl-desc");
+  if (!inp) return;
+  inp.value = text;
+  inp.focus();
+}
+
+function onGuestLaundryTargetChange() {
+  const sel = document.getElementById("gl-target");
+  const walkinWrap = document.getElementById("gl-walkin-fields");
+  const addBillBtn = document.getElementById("gl-btn-addbill");
+  if (!sel || !walkinWrap) return;
+  const isWalkIn = sel.value === "WALKIN";
+  walkinWrap.classList.toggle("hidden", !isWalkIn);
+  if (addBillBtn) addBillBtn.classList.toggle("hidden", isWalkIn);
+}
+
+function updateGuestLaundryLkrHint() {
+  const amt = Number(document.getElementById("gl-amount")?.value) || 0;
+  const curr = document.getElementById("gl-currency")?.value || "LKR";
+  const hint = document.getElementById("gl-lkr-hint");
+  if (!hint) return;
+  if (amt <= 0) {
+    hint.textContent = "Leave 0 if price will be decided later — you can edit anytime before checkout.";
+  } else if (curr !== "LKR") {
+    hint.textContent = `Bill Amount: ${fmtMoney(amt, curr)} ≈ ${fmtMoney(toLKR(amt, curr))} (Auto-added to Final Bill)`;
+  } else {
+    hint.textContent = `Bill Amount: ${fmtMoney(amt)} (Auto-added to Final Bill)`;
+  }
+}
+
+function openGuestLaundryModal(prefCabanaId = null, editOrderId = null) {
+  const occ = state.cabanas.filter(c => c.status === "occupied" && c.guest);
+  const existing = editOrderId ? (state.guestLaundry || []).find(x => x.id === editOrderId) : null;
+  const selectedTarget = existing
+    ? (existing.cabanaId ? String(existing.cabanaId) : "WALKIN")
+    : (prefCabanaId ? String(prefCabanaId) : (occ.length > 0 ? String(occ[0].id) : "WALKIN"));
+
+  const isEdit = !!existing;
+  const defDesc = existing ? existing.desc : "Wash & Fold";
+  const defQty = existing ? (existing.qtyNote || "") : "";
+  const defAmt = existing ? existing.origAmount : "";
+  const defCurr = existing ? (existing.currency || "LKR") : "LKR";
+  const defStatus = existing ? (existing.status || "Washing") : "Washing";
+
+  openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <div>
+        <h3 class="font-bold text-lg">🧺 ${isEdit ? 'Edit Guest Laundry Charge' : 'Guest Laundry (Manual Price)'}</h3>
+        <p class="text-[11px] text-slate-500">No fixed price — type your manual amount and add straight to the final bill.</p>
+      </div>
+      <button onclick="${prefCabanaId && !isEdit ? `openCabanaModal(${prefCabanaId})` : 'closeModal()'}" class="text-slate-400 font-bold text-lg">✕</button>
+    </div>
+
+    <div class="space-y-3 text-sm">
+      <div>
+        <label class="text-xs font-bold text-slate-600 block mb-1">Charge To (Cabana / Guest) *</label>
+        <select id="gl-target" onchange="onGuestLaundryTargetChange()" ${isEdit ? 'disabled' : ''} class="w-full border rounded-xl p-2 bg-slate-50 font-semibold ${isEdit ? 'opacity-70' : ''}">
+          ${occ.map(c => `<option value="${c.id}" ${selectedTarget === String(c.id) ? 'selected' : ''}>${c.name} — ${esc(c.guest.name)}</option>`).join("")}
+          <option value="WALKIN" ${selectedTarget === "WALKIN" ? 'selected' : ''}>Walk-In / Separate Cash Laundry</option>
+        </select>
+      </div>
+
+      <div id="gl-walkin-fields" class="${selectedTarget === 'WALKIN' ? '' : 'hidden'} grid grid-cols-2 gap-2">
+        <input id="gl-walkin-name" type="text" value="${esc(existing?.guestName || '')}" placeholder="Customer Name *" class="border rounded-xl p-2 text-xs" />
+        <input id="gl-walkin-phone" type="tel" placeholder="WhatsApp (Optional)" class="border rounded-xl p-2 text-xs" />
+      </div>
+
+      <div>
+        <label class="text-xs font-bold text-slate-600 block mb-1">Service Type / Clothes Description *</label>
+        <div class="flex flex-wrap gap-1.5 mb-1.5">
+          ${["Wash & Fold", "Wash & Iron", "Ironing Only", "Express Laundry", "Dry Clean"].map(p =>
+            `<button type="button" onclick="setGuestLaundryPreset('${p}')" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200">${p}</button>`
+          ).join("")}
+        </div>
+        <input id="gl-desc" type="text" value="${esc(defDesc)}" placeholder="e.g. Wash & Fold — 4 Shirts, 2 Shorts" class="w-full border rounded-xl p-2" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-xs font-bold text-slate-600 block mb-1">Pieces / Weight (Optional)</label>
+          <input id="gl-qty" type="text" value="${esc(defQty)}" placeholder="e.g. 3 kg or 6 pcs" class="w-full border rounded-xl p-2 text-xs" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-600 block mb-1">Laundry Status</label>
+          <select id="gl-status" class="w-full border rounded-xl p-2 text-xs font-bold">
+            <option value="Washing" ${defStatus === 'Washing' ? 'selected' : ''}>🧺 Washing / Pending</option>
+            <option value="Delivered" ${defStatus === 'Delivered' ? 'selected' : ''}>✅ Ready / Delivered</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+        <label class="text-xs font-extrabold text-amber-950 block">💰 Manual Price (Enter Guest Charge)</label>
+        <div class="grid grid-cols-3 gap-2">
+          <input id="gl-amount" type="number" step="0.01" min="0" value="${defAmt}" oninput="updateGuestLaundryLkrHint()" placeholder="0" class="col-span-2 border rounded-xl p-2 font-black text-base bg-white" />
+          <select id="gl-currency" onchange="updateGuestLaundryLkrHint()" class="border rounded-xl p-2 font-bold bg-white">
+            <option value="LKR" ${defCurr === 'LKR' ? 'selected' : ''}>LKR (Rs.)</option>
+            <option value="USD" ${defCurr === 'USD' ? 'selected' : ''}>USD ($)</option>
+            <option value="EUR" ${defCurr === 'EUR' ? 'selected' : ''}>EUR (€)</option>
+          </select>
+        </div>
+        <div id="gl-lkr-hint" class="text-[11px] text-amber-900 font-medium"></div>
+      </div>
+
+      ${!isEdit ? `
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-[11px] font-bold text-slate-500 block mb-1">Vendor Cost LKR (Optional Expense)</label>
+          <input id="gl-vendor-cost" type="number" min="0" placeholder="0" class="w-full border rounded-xl p-2 text-xs" />
+        </div>
+        <div>
+          <label class="text-[11px] font-bold text-slate-500 block mb-1">Pay Now Method (If Settling Now)</label>
+          <select id="gl-pay-method" class="w-full border rounded-xl p-2 text-xs font-bold">
+            <option value="Cash">💵 Cash</option>
+            <option value="Card">💳 Card</option>
+            <option value="Bank Transfer">🏦 Bank Transfer</option>
+          </select>
+        </div>
+      </div>` : ''}
+
+      <div class="flex flex-wrap justify-end gap-2 pt-2 border-t">
+        <button type="button" onclick="${prefCabanaId ? `openCabanaModal(${prefCabanaId})` : 'closeModal()'}" class="px-3.5 py-2 rounded-xl bg-slate-200 text-xs font-bold">Cancel</button>
+        ${isEdit ? `
+          <button type="button" onclick="saveGuestLaundry('edit', '${existing.id}', ${prefCabanaId || 'null'})" class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-extrabold">✅ Update Laundry & Bill</button>
+        ` : `
+          <button type="button" id="gl-btn-addbill" onclick="saveGuestLaundry('cabana', null, ${prefCabanaId || 'null'})" class="${selectedTarget === 'WALKIN' ? 'hidden' : ''} px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold">🧺 Add to Cabana Final Bill</button>
+          <button type="button" onclick="saveGuestLaundry('paynow', null, ${prefCabanaId || 'null'})" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold">💵 Pay Now & Bill</button>
+        `}
+      </div>
+    </div>
+  `);
+
+  updateGuestLaundryLkrHint();
+}
+
+function saveGuestLaundry(action, editOrderId = null, returnToCabanaId = null) {
+  const targetVal = document.getElementById("gl-target")?.value || "WALKIN";
+  const desc = (document.getElementById("gl-desc")?.value || "").trim() || "Guest Laundry";
+  const qtyNote = (document.getElementById("gl-qty")?.value || "").trim();
+  const status = document.getElementById("gl-status")?.value || "Washing";
+  const origAmount = Math.max(0, Number(document.getElementById("gl-amount")?.value) || 0);
+  const currency = document.getElementById("gl-currency")?.value || "LKR";
+  const amountLKR = toLKR(origAmount, currency);
+
+  const folioDesc = `Guest Laundry: ${desc}${qtyNote ? ` (${qtyNote})` : ""}`;
+
+  // ---- EDIT EXISTING ----
+  if (action === "edit" && editOrderId) {
+    const gl = (state.guestLaundry || []).find(x => x.id === editOrderId);
+    if (!gl) return;
+    gl.desc = desc;
+    gl.qtyNote = qtyNote;
+    gl.status = status;
+    gl.origAmount = origAmount;
+    gl.currency = currency;
+    gl.amountLKR = amountLKR;
+
+    if (gl.cabanaId && !gl.billed) {
+      const cab = state.cabanas.find(c => c.id === gl.cabanaId);
+      if (cab && Array.isArray(cab.folio)) {
+        const fItem = cab.folio.find(f => f.laundryOrderId === gl.id);
+        if (fItem) {
+          fItem.desc = folioDesc;
+          fItem.totalLKR = amountLKR;
+          fItem.included = false;
+        }
+      }
+    }
+    saveState();
+    if (returnToCabanaId) openCabanaModal(returnToCabanaId);
+    else closeModal();
+    toast("✅ Guest Laundry price & bill updated!");
+    return;
+  }
+
+  // ---- CREATE NEW ----
+  const vendorCostLKR = Math.max(0, Number(document.getElementById("gl-vendor-cost")?.value) || 0);
+  const payMethod = document.getElementById("gl-pay-method")?.value || "Cash";
+  const cab = targetVal !== "WALKIN" ? state.cabanas.find(c => String(c.id) === targetVal) : null;
+
+  if (action === "cabana" && !cab) {
+    return toast("⚠️ Please select an Occupied Cabana first!");
+  }
+  if (action === "paynow" && amountLKR <= 0) {
+    return toast("⚠️ Please enter a manual laundry price before paying!");
+  }
+
+  const walkinName = (document.getElementById("gl-walkin-name")?.value || "").trim();
+  const walkinPhone = (document.getElementById("gl-walkin-phone")?.value || "").trim();
+  const guestName = cab ? cab.guest.name : (walkinName || "Walk-In Guest");
+  const guestPhone = cab ? (cab.guest.phone || "") : walkinPhone;
+  const cabanaName = cab ? cab.name : "Walk-In / Laundry";
+
+  const orderId = "gl_" + Date.now();
+  const orderRecord = {
+    id: orderId,
+    date: todayISO(),
+    cabanaId: cab ? cab.id : null,
+    cabanaName,
+    guestName,
+    desc,
+    qtyNote,
+    origAmount,
+    currency,
+    amountLKR,
+    status: action === "paynow" ? "Delivered" : status,
+    billed: action === "paynow",
+    billNo: ""
+  };
+
+  if (vendorCostLKR > 0) {
+    state.expenses.unshift({
+      id: "exp_" + Date.now(),
+      date: todayISO(),
+      category: "Laundry",
+      desc: `Guest Laundry Vendor Cost: ${cabanaName} (${desc})`,
+      origAmount: vendorCostLKR,
+      currency: "LKR",
+      amountLKR: vendorCostLKR,
+      paymentMethod: "Cash"
+    });
+  }
+
+  if (action === "cabana" && cab) {
+    cab.folio.push({
+      date: todayISO(),
+      desc: folioDesc,
+      qty: 1,
+      included: false,
+      isLaundry: true,
+      laundryOrderId: orderId,
+      totalLKR: amountLKR,
+      guestNote: ""
+    });
+    state.guestLaundry.unshift(orderRecord);
+    saveState();
+    if (returnToCabanaId) openCabanaModal(returnToCabanaId);
+    else closeModal();
+    toast(`✅ Laundry added to ${cab.name} Final Bill (${amountLKR > 0 ? fmtMoney(origAmount, currency) : 'Price Pending'})!`);
+    return;
+  }
+
+  // action === "paynow"
+  const inv = createInvoice({
+    customerName: guestName,
+    customerPhone: guestPhone,
+    cabanaName,
+    partyType: cab ? cab.guest.partyType : "Walk-In",
+    billingPref: "Guest Laundry Bill",
+    items: [{ name: folioDesc, qty: 1, totalLKR: amountLKR, included: false }],
+    subtotalLKR: amountLKR,
+    serviceChargeLKR: 0,
+    totalLKR: amountLKR,
+    currency,
+    paymentMethod: payMethod
+  });
+  orderRecord.billNo = inv.billNo;
+  state.guestLaundry.unshift(orderRecord);
+  closeModal();
+  saveState();
+  showReceiptModal(inv.id);
+  toast(`✅ Laundry Bill ${inv.billNo} generated!`);
+}
+
+function toggleGuestLaundryStatus(id) {
+  const gl = (state.guestLaundry || []).find(x => x.id === id);
+  if (!gl || gl.billed) return;
+  gl.status = gl.status === "Washing" ? "Delivered" : "Washing";
+  saveState();
+  toast(`🧺 Status updated to ${gl.status}`);
+}
+
+function deleteGuestLaundry(id) {
+  const gl = (state.guestLaundry || []).find(x => x.id === id);
+  if (!gl) return;
+  if (!confirm(`Delete guest laundry "${gl.desc}" for ${gl.cabanaName}?${!gl.billed ? ' This will also remove it from the cabana bill.' : ''}`)) return;
+  if (gl.cabanaId && !gl.billed) {
+    const cab = state.cabanas.find(c => c.id === gl.cabanaId);
+    if (cab && Array.isArray(cab.folio)) {
+      cab.folio = cab.folio.filter(f => f.laundryOrderId !== gl.id);
+    }
+  }
+  state.guestLaundry = (state.guestLaundry || []).filter(x => x.id !== id);
+  saveState();
+  toast("🗑️ Guest laundry deleted");
+}
+
 function clearAllLinen() {
-  if (!confirm("Clear all Linen items & laundry logs to Zero?")) return;
+  if (!confirm("Clear all Hotel Linen items & linen logs to Zero? (Guest Laundry bills will NOT be deleted.)")) return;
   state.linen = [];
   state.laundryLogs = [];
   saveState();
-  toast("✅ Linen cleared to Zero!");
+  toast("✅ Hotel Linen cleared to Zero!");
 }
 
 function deleteLinenItem(id) {
@@ -4447,7 +4890,7 @@ function submitLaundryMove(e, id, type) {
   state.laundryLogs.unshift({ id: Date.now(), date: todayISO(), itemName: l.name, type, qty, costLKR, note });
   closeModal();
   saveState();
-  toast("✅ Laundry updated!");
+  toast("✅ Hotel Linen updated!");
 }
 
 function openAddLinenModal() {
