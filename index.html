@@ -28,9 +28,22 @@
     .tab-idle { color: #cbd5e1; }
     .tab-idle:hover { background: #1e293b; color: #ffffff; }
     @media print {
-      body * { visibility: hidden !important; }
-      #print-area, #print-area * { visibility: visible !important; }
-      #print-area { position: fixed; left: 0; top: 0; width: 100%; background: #fff; color: #000; padding: 20px; }
+      body { background: #ffffff !important; margin: 0 !important; }
+      body > *:not(#print-area) { display: none !important; }
+      #print-area {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        padding: 14px !important;
+      }
+      #print-area * {
+        visibility: visible !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      @page { margin: 10mm; }
     }
   </style>
 </head>
@@ -230,48 +243,93 @@
         </div>
       </section>
 
-      <!-- 3. ADVANCE BOOKINGS & CALENDAR -->
+      <!-- 3. ADVANCE BOOKINGS & FULL-YEAR CALENDAR -->
       <section id="view-bookings" class="hidden space-y-4">
-        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap gap-3 items-center justify-between">
-          <div>
-            <h3 class="font-bold text-slate-900">📅 Advance Reservations & Occupancy Timeline</h3>
-            <p class="text-xs text-slate-500">Prevent double-bookings, record advance deposits, and convert directly to Check-In.</p>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+          <div class="flex flex-wrap gap-3 items-center justify-between">
+            <div>
+              <h3 class="font-bold text-slate-900">📅 Full-Year Advance Bookings & Cabana Calendar</h3>
+              <p class="text-xs text-slate-500">Complete 12-month occupancy planner across all 12 cabanas. Tap any month or date cell to book.</p>
+            </div>
+            <div class="flex flex-wrap gap-2 items-center">
+              <button onclick="printBookingCalendar()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold">🖨️ Print</button>
+              <button onclick="openNewBookingModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-sm">+ New Advance Booking</button>
+            </div>
           </div>
-          <div class="flex flex-wrap gap-2 items-center">
-            <input type="date" id="bk-cal-start" onchange="renderBookings()" class="border rounded-xl px-3 py-1.5 text-xs font-semibold" />
-            <button onclick="openNewBookingModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold">+ New Advance Booking</button>
+
+          <!-- View Mode + Year/Month Navigation -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t">
+            <div class="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+              <button onclick="setBookingViewMode('month')" id="bk-mode-month" class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-slate-900 text-white">🗓️ Full Month</button>
+              <button onclick="setBookingViewMode('year')" id="bk-mode-year" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:bg-slate-200">📆 Full Year (12M)</button>
+              <button onclick="setBookingViewMode('matrix')" id="bk-mode-matrix" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:bg-slate-200">📊 Year Matrix</button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button onclick="stepBookingYear(-1)" class="bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-bold" title="Previous Year">◀</button>
+              <select id="bk-year-select" onchange="onBookingPeriodChange()" class="border rounded-xl px-2.5 py-1.5 text-xs font-bold bg-white"></select>
+              <button onclick="stepBookingYear(1)" class="bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-bold" title="Next Year">▶</button>
+
+              <span id="bk-month-controls" class="inline-flex items-center gap-1 ml-1">
+                <button onclick="stepBookingMonth(-1)" class="bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-bold" title="Previous Month">‹</button>
+                <select id="bk-month-select" onchange="onBookingPeriodChange()" class="border rounded-xl px-2.5 py-1.5 text-xs font-bold bg-white">
+                  <option value="0">January</option><option value="1">February</option><option value="2">March</option>
+                  <option value="3">April</option><option value="4">May</option><option value="5">June</option>
+                  <option value="6">July</option><option value="7">August</option><option value="8">September</option>
+                  <option value="9">October</option><option value="10">November</option><option value="11">December</option>
+                </select>
+                <button onclick="stepBookingMonth(1)" class="bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-bold" title="Next Month">›</button>
+              </span>
+
+              <button onclick="jumpBookingToday()" class="bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 px-2.5 py-1.5 rounded-xl text-xs font-bold">Today</button>
+            </div>
           </div>
         </div>
 
-        <!-- 14-Day Visual Availability Matrix -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-2">
+        <!-- Year / Month Proportional KPI Strip -->
+        <div id="bk-year-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+        <!-- Visual Full-Year / Full-Month Availability Container -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
           <div class="flex flex-wrap justify-between items-center gap-2">
-            <h4 class="font-bold text-xs uppercase tracking-wider text-slate-600">14-Day Cabana Availability Calendar (12 Cabanas)</h4>
+            <h4 id="bk-cal-heading" class="font-bold text-xs sm:text-sm uppercase tracking-wider text-slate-700">Full-Month Cabana Availability (12 Cabanas)</h4>
             <div class="flex flex-wrap items-center gap-3 text-[11px]">
-              <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-100 border border-emerald-300 inline-block"></span> Free</span>
+              <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-50 border border-emerald-300 inline-block"></span> Free</span>
               <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-teal-600 inline-block"></span> In-House</span>
-              <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-indigo-500 inline-block"></span> Reserved</span>
+              <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-indigo-600 inline-block"></span> Reserved</span>
               <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-orange-500 inline-block"></span> Repair</span>
             </div>
           </div>
           <div id="bk-calendar-grid" class="overflow-x-auto"></div>
         </div>
 
-        <!-- Upcoming Bookings Table -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
-          <table class="w-full text-left text-sm">
-            <thead class="bg-slate-50 border-b text-xs uppercase text-slate-500">
-              <tr>
-                <th class="p-3">Cabana</th>
-                <th class="p-3">Guest & Contact</th>
-                <th class="p-3">Check-In → Out</th>
-                <th class="p-3">Plan & Pax</th>
-                <th class="p-3 text-right">Total / Advance</th>
-                <th class="p-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody id="bookings-tbody" class="divide-y"></tbody>
-          </table>
+        <!-- Reservations List with Period Filter -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-3.5 border-b flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+            <h4 class="font-bold text-xs uppercase tracking-wider text-slate-700">Advance Reservations List</h4>
+            <div class="flex items-center gap-1.5 text-xs">
+              <select id="bk-list-filter" onchange="renderBookings()" class="border rounded-xl px-2.5 py-1 text-xs font-bold bg-white">
+                <option value="ALL">All Confirmed Bookings</option>
+                <option value="YEAR">Selected Year Only</option>
+                <option value="MONTH">Selected Month Only</option>
+              </select>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                <tr>
+                  <th class="p-3">Cabana</th>
+                  <th class="p-3">Guest & Contact</th>
+                  <th class="p-3">Check-In → Out</th>
+                  <th class="p-3">Plan & Pax</th>
+                  <th class="p-3 text-right">Total / Advance</th>
+                  <th class="p-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="bookings-tbody" class="divide-y"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -497,7 +555,8 @@
             <div class="flex flex-wrap gap-2 pt-2 border-t">
               <button onclick="saveZReportSnapshot()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-sm">🔒 Close & Save Z-Report</button>
               <button onclick="shareZReportImage()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm">📸 Share Z-Report (WhatsApp)</button>
-              <button onclick="printCurrentZReport()" class="bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold">🖨️ Print / PDF</button>
+              <button onclick="printCurrentZReport()" class="bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold">🖨️ Print Z-Report</button>
+              <button onclick="printServiceChargeReport()" class="bg-amber-500 hover:bg-amber-600 text-slate-950 px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-sm">🧾 Print Service Charge</button>
               <button onclick="exportZReportCSV()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 px-3.5 py-2 rounded-xl text-xs font-bold">📥 Export Excel / CSV</button>
             </div>
           </div>
@@ -2477,68 +2536,380 @@ function isRangeOverlap(aStart, aEnd, bStart, bEnd) {
   return aStart < bEnd && bStart < aEnd;
 }
 
-function renderBookings() {
-  const startInput = document.getElementById("bk-cal-start");
-  if (startInput && !startInput.value) startInput.value = todayISO();
-  const baseDate = startInput?.value || todayISO();
+let activeBkViewMode = "month"; // "month" | "year" | "matrix"
+let activeBkYear = Number(todayISO().slice(0, 4)) || new Date().getFullYear();
+let activeBkMonth = Math.max(0, (Number(todayISO().slice(5, 7)) || 1) - 1);
 
-  const days = [];
-  for (let d = 0; d < 14; d++) days.push(addDaysISO(baseDate, d));
+const BK_MONTH_NAMES = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const BK_MONTH_SHORT = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const BK_DAY_SHORT = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
-  let calHTML = `<table class="w-full text-[11px] border-collapse min-w-[680px]">
-    <thead>
-      <tr class="bg-slate-50 border-b">
-        <th class="p-2 text-left font-bold text-slate-700 sticky left-0 bg-slate-50 z-10">Cabana</th>
-        ${days.map(dt => `<th class="p-1.5 text-center font-semibold text-slate-500 border-l">${dt.slice(5)}</th>`).join("")}
-      </tr>
-    </thead>
-    <tbody class="divide-y">`;
+function daysInMonthCount(year, monthIndex) {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+function daysInYearCount(year) {
+  return ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0) ? 366 : 365;
+}
+
+function getCabanaDateStatus(c, dt) {
+  const today = todayISO();
+  let status = "free";
+  let label = "Free";
+  let title = `${c.name} • ${dt} (Available)`;
+  let booking = null;
+
+  if (c.status === "repair" && dt === today) {
+    status = "repair";
+    label = "Rep";
+    title = `Under Repair: ${c.repairNote || "Maintenance"}`;
+  }
+
+  if (c.status === "occupied" && c.guest) {
+    const gStart = c.guest.checkInDate || today;
+    const gEnd = addDaysISO(gStart, Math.max(1, Number(c.guest.nights) || 1));
+    if ((dt >= gStart && dt < gEnd) || dt === today) {
+      status = "in";
+      label = "In";
+      title = `In-House: ${c.guest.name} (${c.guest.nights}N from ${gStart})`;
+    }
+  }
+
+  const bk = state.bookings.find(b => b.status === "confirmed" && b.cabanaId === c.id && dt >= b.checkIn && dt < b.checkOut);
+  if (bk) {
+    status = "res";
+    label = "Res";
+    title = `Reserved: ${bk.guestName} (${bk.checkIn} → ${bk.checkOut})`;
+    booking = bk;
+  }
+
+  return { status, label, title, booking };
+}
+
+function populateBookingYearOptions() {
+  const ySel = document.getElementById("bk-year-select");
+  if (!ySel) return;
+  const curY = Number(todayISO().slice(0, 4)) || new Date().getFullYear();
+  const years = new Set([curY - 1, curY, curY + 1, curY + 2, activeBkYear]);
+  (state.bookings || []).forEach(b => {
+    if (b.checkIn && b.checkIn.length >= 4) years.add(Number(b.checkIn.slice(0, 4)));
+    if (b.checkOut && b.checkOut.length >= 4) years.add(Number(b.checkOut.slice(0, 4)));
+  });
+  const sorted = [...years].filter(y => !isNaN(y) && y > 2000).sort((a, b) => a - b);
+  ySel.innerHTML = sorted.map(y => `<option value="${y}">${y}</option>`).join("");
+  ySel.value = String(activeBkYear);
+}
+
+function setBookingViewMode(mode) {
+  activeBkViewMode = mode;
+  ["month", "year", "matrix"].forEach(m => {
+    const btn = document.getElementById("bk-mode-" + m);
+    if (!btn) return;
+    btn.className = m === mode
+      ? "px-3 py-1.5 rounded-lg text-xs font-bold transition bg-slate-900 text-white"
+      : "px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:bg-slate-200";
+  });
+  const mc = document.getElementById("bk-month-controls");
+  if (mc) mc.classList.toggle("hidden", mode !== "month");
+  renderBookings();
+}
+
+function onBookingPeriodChange() {
+  const ySel = document.getElementById("bk-year-select");
+  const mSel = document.getElementById("bk-month-select");
+  if (ySel) activeBkYear = Number(ySel.value) || activeBkYear;
+  if (mSel) activeBkMonth = Number(mSel.value) || 0;
+  renderBookings();
+}
+
+function stepBookingYear(delta) {
+  activeBkYear += delta;
+  renderBookings();
+}
+
+function stepBookingMonth(delta) {
+  let m = activeBkMonth + delta;
+  if (m < 0) { activeBkMonth = 11; activeBkYear -= 1; }
+  else if (m > 11) { activeBkMonth = 0; activeBkYear += 1; }
+  else { activeBkMonth = m; }
+  renderBookings();
+}
+
+function jumpBookingToday() {
+  const t = todayISO();
+  activeBkYear = Number(t.slice(0, 4));
+  activeBkMonth = Math.max(0, Number(t.slice(5, 7)) - 1);
+  renderBookings();
+}
+
+function jumpToBookingMonth(year, monthIndex) {
+  activeBkYear = year;
+  activeBkMonth = monthIndex;
+  setBookingViewMode("month");
+}
+
+function openBookingDetailModal(bkId) {
+  const b = state.bookings.find(x => x.id === bkId);
+  if (!b) return;
+  openModal(`
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="font-bold text-lg text-indigo-900">📅 Cabana ${String(b.cabanaId).padStart(2, "0")} — Reserved</h3>
+      <button onclick="closeModal()" class="text-slate-400 font-bold text-lg">✕</button>
+    </div>
+    <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-xs space-y-1.5 mb-4">
+      <div><strong>Guest:</strong> ${esc(b.guestName)} ${b.country ? `(${esc(b.country)})` : ""}</div>
+      <div><strong>Phone:</strong> ${esc(b.phone || "—")}</div>
+      <div><strong>Dates:</strong> ${esc(b.checkIn)} → ${esc(b.checkOut)} (${b.nights} Nights)</div>
+      <div><strong>Plan & Pax:</strong> ${esc(b.partyType)} (${b.pax} pax) • <strong>${esc(b.mealPlan)}</strong></div>
+      <div><strong>Room Total:</strong> ${fmtMoney(b.rate * b.nights, b.currency)} • <strong class="text-emerald-700">Advance: ${fmtMoney(b.advancePaidLKR || 0)}</strong></div>
+    </div>
+    <div class="flex flex-wrap justify-between gap-2">
+      <button onclick="closeModal(); cancelAdvanceBooking('${b.id}')" class="px-3.5 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold">❌ Cancel Booking</button>
+      <div class="flex gap-2">
+        <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-xs font-bold">Close</button>
+        <button onclick="closeModal(); convertBookingToCheckIn('${b.id}')" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">✅ Check-In Now</button>
+      </div>
+    </div>
+  `);
+}
+
+function computeMonthStats(year, monthIndex) {
+  const numDays = daysInMonthCount(year, monthIndex);
+  const ym = `${year}-${String(monthIndex + 1).padStart(2, "0")}`;
+  const mStart = `${ym}-01`;
+  const mEnd = addDaysISO(`${ym}-${String(numDays).padStart(2, "0")}`, 1);
+
+  let busyCabanaNights = 0;
+  let inHouseNights = 0;
+  let reservedNights = 0;
+  const perCabanaBusy = {};
 
   state.cabanas.forEach(c => {
-    calHTML += `<tr><td class="p-2 font-bold text-slate-800 sticky left-0 bg-white z-10 whitespace-nowrap">${c.name}</td>`;
-    days.forEach(dt => {
-      let cellClass = "bg-emerald-50/70 text-emerald-700";
-      let label = "Free";
-      let title = `${c.name} • ${dt} (Available)`;
-
-      let clickAction = `openNewBookingModal(${c.id}, '${dt}')`;
-
-      if (c.status === "repair" && dt === todayISO()) {
-        cellClass = "bg-orange-500 text-white font-bold";
-        label = "Rep";
-        title = `Under Repair: ${c.repairNote || 'Maintenance'}`;
-        clickAction = `openCabanaModal(${c.id})`;
-      }
-
-      if (c.status === "occupied" && c.guest) {
-        const gStart = c.guest.checkInDate || todayISO();
-        const gEnd = addDaysISO(gStart, Math.max(1, Number(c.guest.nights) || 1));
-        if ((dt >= gStart && dt < gEnd) || dt === todayISO()) {
-          cellClass = "bg-teal-600 text-white font-bold";
-          label = "In";
-          title = `In-House: ${c.guest.name} (${c.guest.nights}N from ${gStart})`;
-          clickAction = `openCabanaModal(${c.id})`;
-        }
-      }
-
-      const bk = state.bookings.find(b => b.status === "confirmed" && b.cabanaId === c.id && dt >= b.checkIn && dt < b.checkOut);
-      if (bk) {
-        cellClass = "bg-indigo-600 text-white font-bold";
-        label = "Res";
-        title = `Reserved: ${bk.guestName} (${bk.checkIn} to ${bk.checkOut})`;
-        clickAction = `openNewBookingModal(${c.id}, '${dt}')`;
-      }
-
-      calHTML += `<td onclick="${clickAction}" title="${esc(title)}" class="p-1 text-center border-l cursor-pointer hover:opacity-80 ${cellClass}">${label}</td>`;
-    });
-    calHTML += `</tr>`;
+    let cabBusy = 0;
+    for (let d = 1; d <= numDays; d++) {
+      const dt = `${ym}-${String(d).padStart(2, "0")}`;
+      const st = getCabanaDateStatus(c, dt);
+      if (st.status === "in") { cabBusy++; busyCabanaNights++; inHouseNights++; }
+      else if (st.status === "res") { cabBusy++; busyCabanaNights++; reservedNights++; }
+    }
+    perCabanaBusy[c.id] = cabBusy;
   });
-  calHTML += `</tbody></table>`;
-  document.getElementById("bk-calendar-grid").innerHTML = calHTML;
 
-  const list = [...state.bookings].filter(b => b.status === "confirmed").sort((a, b) => a.checkIn.localeCompare(b.checkIn));
+  const totalCapacity = TOTAL_CABANAS * numDays;
+  const occPct = totalCapacity > 0 ? Math.round((busyCabanaNights / totalCapacity) * 100) : 0;
+  const resCount = state.bookings.filter(b => b.status === "confirmed" && isRangeOverlap(b.checkIn, b.checkOut, mStart, mEnd)).length;
+
+  return { numDays, ym, busyCabanaNights, inHouseNights, reservedNights, totalCapacity, occPct, resCount, perCabanaBusy };
+}
+
+function renderBookings() {
+  populateBookingYearOptions();
+  const mSel = document.getElementById("bk-month-select");
+  if (mSel) mSel.value = String(activeBkMonth);
+  const mc = document.getElementById("bk-month-controls");
+  if (mc) mc.classList.toggle("hidden", activeBkViewMode !== "month");
+
+  const year = activeBkYear;
+  const monthIdx = activeBkMonth;
+  const today = todayISO();
+
+  // Compute full-year stats across all 12 months
+  const yearMonths = [];
+  let yearBusyNights = 0;
+  let yearCapacity = 0;
+  for (let m = 0; m < 12; m++) {
+    const ms = computeMonthStats(year, m);
+    yearMonths.push(ms);
+    yearBusyNights += ms.busyCabanaNights;
+    yearCapacity += ms.totalCapacity;
+  }
+  const yearOccPct = yearCapacity > 0 ? Math.round((yearBusyNights / yearCapacity) * 100) : 0;
+  const yStart = `${year}-01-01`;
+  const yEnd = `${year + 1}-01-01`;
+  const yearBookings = state.bookings.filter(b => b.status === "confirmed" && isRangeOverlap(b.checkIn, b.checkOut, yStart, yEnd));
+  const curMonthStats = yearMonths[monthIdx];
+
+  // Render Proportional KPI Strip
+  const kpiEl = document.getElementById("bk-year-kpis");
+  if (kpiEl) {
+    kpiEl.innerHTML = `
+      <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-slate-500 uppercase">${year} Reservations</div>
+        <div class="text-2xl font-black text-indigo-700 mt-0.5">${yearBookings.length}</div>
+        <div class="text-[11px] text-slate-500">${curMonthStats.resCount} in ${BK_MONTH_SHORT[monthIdx]}</div>
+      </div>
+      <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-slate-500 uppercase">${year} Booked Nights</div>
+        <div class="text-2xl font-black text-teal-600 mt-0.5">${yearBusyNights}</div>
+        <div class="text-[11px] text-slate-500">Out of ${yearCapacity.toLocaleString()} cabana-nights</div>
+      </div>
+      <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+        <div class="text-[11px] font-bold text-slate-500 uppercase">${year} Occupancy</div>
+        <div class="text-2xl font-black text-slate-900 mt-0.5">${yearOccPct}%</div>
+        <div class="w-full bg-slate-100 h-1.5 rounded-full mt-1.5 overflow-hidden"><div class="bg-teal-600 h-full rounded-full" style="width:${Math.min(100, yearOccPct)}%"></div></div>
+      </div>
+      <div class="bg-slate-900 text-white p-3.5 rounded-2xl shadow-sm">
+        <div class="text-[11px] font-bold text-amber-400 uppercase">${BK_MONTH_NAMES[monthIdx]} ${year}</div>
+        <div class="text-2xl font-black text-white mt-0.5">${curMonthStats.occPct}% <span class="text-xs font-normal text-slate-300">Occ.</span></div>
+        <div class="text-[11px] text-slate-300">${curMonthStats.busyCabanaNights} busy • ${curMonthStats.totalCapacity - curMonthStats.busyCabanaNights} free</div>
+      </div>
+    `;
+  }
+
+  const headingEl = document.getElementById("bk-cal-heading");
+  const gridEl = document.getElementById("bk-calendar-grid");
+
+  if (activeBkViewMode === "month") {
+    const numDays = curMonthStats.numDays;
+    const ym = curMonthStats.ym;
+    if (headingEl) headingEl.textContent = `${BK_MONTH_NAMES[monthIdx]} ${year} • Full Month (${numDays} Days × 12 Cabanas)`;
+
+    const dayInfos = [];
+    for (let d = 1; d <= numDays; d++) {
+      const dt = `${ym}-${String(d).padStart(2, "0")}`;
+      const dow = new Date(year, monthIdx, d).getDay();
+      dayInfos.push({ d, dt, dow, dayName: BK_DAY_SHORT[dow], isWeekend: dow === 0 || dow === 6, isToday: dt === today });
+    }
+
+    let calHTML = `<table class="w-full text-[11px] border-separate border-spacing-0" style="min-width:${110 + numDays * 46}px">
+      <thead>
+        <tr>
+          <th class="p-2.5 text-left font-extrabold text-slate-800 sticky left-0 bg-slate-100 z-20 border-b border-r-2 border-slate-300 w-[106px] min-w-[106px]">Cabana</th>
+          ${dayInfos.map(di => `
+            <th class="py-1.5 px-1 text-center border-b border-l border-slate-200 w-[46px] min-w-[46px] ${di.isToday ? 'bg-amber-100 text-amber-950' : di.isWeekend ? 'bg-slate-100 text-slate-700' : 'bg-slate-50 text-slate-500'}">
+              <div class="text-[9px] uppercase font-bold leading-none opacity-75">${di.dayName}</div>
+              <div class="text-xs font-black mt-0.5">${String(di.d).padStart(2, "0")}</div>
+            </th>
+          `).join("")}
+        </tr>
+      </thead>
+      <tbody>`;
+
+    state.cabanas.forEach(c => {
+      calHTML += `<tr>
+        <td class="p-2 font-bold text-slate-900 sticky left-0 bg-white z-10 border-b border-r-2 border-slate-200 whitespace-nowrap w-[106px] min-w-[106px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)]">${c.name}</td>`;
+      dayInfos.forEach(di => {
+        const st = getCabanaDateStatus(c, di.dt);
+        let cellClass = di.isWeekend ? "bg-emerald-50 text-emerald-700" : "bg-emerald-50/60 text-emerald-700";
+        let clickAction = `openNewBookingModal(${c.id}, '${di.dt}')`;
+
+        if (st.status === "repair") {
+          cellClass = "bg-orange-500 text-white font-bold";
+          clickAction = `openCabanaModal(${c.id})`;
+        } else if (st.status === "in") {
+          cellClass = "bg-teal-600 text-white font-bold";
+          clickAction = `openCabanaModal(${c.id})`;
+        } else if (st.status === "res") {
+          cellClass = "bg-indigo-600 text-white font-bold";
+          clickAction = `openBookingDetailModal('${st.booking.id}')`;
+        }
+
+        const todayRing = di.isToday ? " ring-2 ring-inset ring-amber-400" : "";
+        calHTML += `<td onclick="${clickAction}" title="${esc(st.title)}" class="py-2 px-1 text-center border-b border-l border-slate-200/80 cursor-pointer hover:opacity-80 transition w-[46px] min-w-[46px] ${cellClass}${todayRing}">${st.label}</td>`;
+      });
+      calHTML += `</tr>`;
+    });
+    calHTML += `</tbody></table>`;
+    gridEl.innerHTML = calHTML;
+  } else if (activeBkViewMode === "year") {
+    if (headingEl) headingEl.textContent = `Complete Year ${year} • 12-Month Proportional Overview`;
+    const curY = Number(today.slice(0, 4));
+    const curM = Number(today.slice(5, 7)) - 1;
+
+    gridEl.innerHTML = `
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+        ${yearMonths.map((ms, mIdx) => {
+          const isCurrent = year === curY && mIdx === curM;
+          const freeNights = ms.totalCapacity - ms.busyCabanaNights;
+          return `
+            <button onclick="jumpToBookingMonth(${year}, ${mIdx})" class="text-left p-3.5 rounded-2xl border transition hover:shadow-md ${isCurrent ? 'border-teal-500 bg-teal-50/40 ring-1 ring-teal-300' : 'border-slate-200 bg-white hover:border-indigo-400'}">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <div class="font-black text-sm text-slate-900">${BK_MONTH_NAMES[mIdx]} ${year}</div>
+                <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${ms.occPct >= 70 ? 'bg-rose-100 text-rose-700' : ms.occPct > 0 ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-700'}">${ms.occPct}% Occ.</span>
+              </div>
+
+              <div class="w-full bg-slate-100 h-2 rounded-full overflow-hidden mb-2.5">
+                <div class="h-full rounded-full ${ms.occPct >= 70 ? 'bg-rose-500' : 'bg-teal-600'}" style="width:${Math.min(100, ms.occPct)}%"></div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-1.5 text-center text-[10px] mb-2.5">
+                <div class="bg-indigo-50 rounded-lg py-1 px-1"><div class="text-indigo-600 font-semibold">Bookings</div><div class="font-black text-xs text-indigo-900">${ms.resCount}</div></div>
+                <div class="bg-teal-50 rounded-lg py-1 px-1"><div class="text-teal-700 font-semibold">Busy Nts</div><div class="font-black text-xs text-teal-900">${ms.busyCabanaNights}</div></div>
+                <div class="bg-emerald-50 rounded-lg py-1 px-1"><div class="text-emerald-700 font-semibold">Free Nts</div><div class="font-black text-xs text-emerald-900">${freeNights}</div></div>
+              </div>
+
+              <div class="grid grid-cols-12 gap-0.5" title="Cabana 01 to 12 occupancy indicator">
+                ${state.cabanas.map(c => {
+                  const cb = ms.perCabanaBusy[c.id] || 0;
+                  const ratio = cb / ms.numDays;
+                  const barCls = ratio >= 0.7 ? "bg-indigo-600" : ratio > 0 ? "bg-teal-500" : "bg-emerald-200";
+                  return `<div class="h-2 rounded-sm ${barCls}" title="${c.name}: ${cb}/${ms.numDays} nights"></div>`;
+                }).join("")}
+              </div>
+              <div class="flex justify-between items-center text-[10px] text-slate-400 mt-1.5">
+                <span>${ms.numDays} days • 12 cabanas</span>
+                <span class="font-bold text-indigo-600">Open Month →</span>
+              </div>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    `;
+  } else {
+    // 12 Cabanas × 12 Months Proportional Year Matrix
+    if (headingEl) headingEl.textContent = `Complete Year ${year} • 12 Cabanas × 12 Months Matrix`;
+    const daysYr = daysInYearCount(year);
+
+    let mHTML = `<table class="w-full text-[11px] border-separate border-spacing-0 min-w-[760px]">
+      <thead>
+        <tr>
+          <th class="p-2.5 text-left font-extrabold text-slate-800 sticky left-0 bg-slate-100 z-20 border-b border-r-2 border-slate-300 w-[106px] min-w-[106px]">Cabana</th>
+          ${BK_MONTH_SHORT.map((mn, mIdx) => `<th onclick="jumpToBookingMonth(${year}, ${mIdx})" class="p-2 text-center font-bold border-b border-l border-slate-200 cursor-pointer hover:bg-indigo-50 ${mIdx===monthIdx?'bg-amber-100 text-amber-950':'bg-slate-50 text-slate-600'}">${mn}</th>`).join("")}
+          <th class="p-2 text-center font-extrabold bg-slate-900 text-amber-400 border-b border-l border-slate-700">${year} %</th>
+        </tr>
+      </thead>
+      <tbody>`;
+
+    state.cabanas.forEach(c => {
+      let cabYearTotal = 0;
+      mHTML += `<tr><td class="p-2 font-bold text-slate-900 sticky left-0 bg-white z-10 border-b border-r-2 border-slate-200 whitespace-nowrap w-[106px] min-w-[106px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)]">${c.name}</td>`;
+      yearMonths.forEach((ms, mIdx) => {
+        const busy = ms.perCabanaBusy[c.id] || 0;
+        cabYearTotal += busy;
+        const pct = Math.round((busy / ms.numDays) * 100);
+        const cls = pct >= 70
+          ? "bg-indigo-600 text-white font-bold"
+          : pct >= 30
+          ? "bg-teal-600 text-white font-bold"
+          : busy > 0
+          ? "bg-teal-100 text-teal-900 font-bold"
+          : "bg-emerald-50/70 text-emerald-700";
+        mHTML += `<td onclick="jumpToBookingMonth(${year}, ${mIdx})" title="${c.name} • ${BK_MONTH_NAMES[mIdx]} ${year}: ${busy}/${ms.numDays} nights (${pct}%)" class="p-2 text-center border-b border-l border-slate-200 cursor-pointer hover:opacity-80 ${cls}">${busy > 0 ? `${busy}N` : 'Free'}</td>`;
+      });
+      const cabYrPct = Math.round((cabYearTotal / daysYr) * 100);
+      mHTML += `<td class="p-2 text-center font-black border-b border-l border-slate-200 bg-slate-50 text-slate-800">${cabYrPct}%</td></tr>`;
+    });
+
+    mHTML += `</tbody></table>`;
+    gridEl.innerHTML = mHTML;
+  }
+
+  // Render Reservations Table
+  const listFilter = document.getElementById("bk-list-filter")?.value || "ALL";
+  const mStart = `${curMonthStats.ym}-01`;
+  const mEnd = addDaysISO(`${curMonthStats.ym}-${String(curMonthStats.numDays).padStart(2, "0")}`, 1);
+
+  const list = [...state.bookings]
+    .filter(b => {
+      if (b.status !== "confirmed") return false;
+      if (listFilter === "YEAR") return isRangeOverlap(b.checkIn, b.checkOut, yStart, yEnd);
+      if (listFilter === "MONTH") return isRangeOverlap(b.checkIn, b.checkOut, mStart, mEnd);
+      return true;
+    })
+    .sort((a, b) => a.checkIn.localeCompare(b.checkIn));
+
   document.getElementById("bookings-tbody").innerHTML = list.length === 0
-    ? `<tr><td colspan="6" class="p-6 text-center text-slate-400">No upcoming advance bookings. Tap <strong>+ New Advance Booking</strong> or tap any cell in the calendar above.</td></tr>`
+    ? `<tr><td colspan="6" class="p-6 text-center text-slate-400">No advance bookings in this view. Tap <strong>+ New Advance Booking</strong> or tap any cell in the calendar above.</td></tr>`
     : list.map(b => {
         return `<tr class="hover:bg-slate-50">
           <td class="p-3 font-bold text-indigo-700">Cabana ${String(b.cabanaId).padStart(2, "0")}</td>
@@ -2555,6 +2926,53 @@ function renderBookings() {
           </td>
         </tr>`;
       }).join("");
+}
+
+function printBookingCalendar() {
+  const year = activeBkYear;
+  const yStart = `${year}-01-01`;
+  const yEnd = `${year + 1}-01-01`;
+  const rows = state.bookings.filter(b => b.status === "confirmed" && isRangeOverlap(b.checkIn, b.checkOut, yStart, yEnd)).sort((a, b) => a.checkIn.localeCompare(b.checkIn));
+  const yearMonths = [];
+  for (let m = 0; m < 12; m++) yearMonths.push(computeMonthStats(year, m));
+
+  const html = `
+    <div class="text-center border-b pb-3 mb-4">
+      <h2 class="text-xl font-black tracking-wide">SANDY EDGE • KALPITIYA</h2>
+      <p class="text-xs font-bold text-indigo-700 uppercase tracking-wider">FULL-YEAR CABANA BOOKING SCHEDULE — ${year}</p>
+      <p class="text-[11px] text-slate-500">Printed: ${todayISO()} ${nowTime()} • 12 Cabanas</p>
+    </div>
+    <div class="mb-4">
+      <div class="font-bold text-xs uppercase text-slate-700 mb-1.5 border-b pb-1">12-Month Occupancy Summary (${year})</div>
+      <table class="w-full text-[11px] border-collapse">
+        <thead><tr class="border-b bg-slate-50"><th class="p-1.5 text-left">Cabana</th>${BK_MONTH_SHORT.map(m => `<th class="p-1.5 text-center">${m}</th>`).join("")}</tr></thead>
+        <tbody>
+          ${state.cabanas.map(c => `<tr class="border-b">
+            <td class="p-1.5 font-bold">${c.name}</td>
+            ${yearMonths.map(ms => { const b = ms.perCabanaBusy[c.id] || 0; return `<td class="p-1.5 text-center ${b>0?'font-bold text-indigo-700':'text-slate-400'}">${b>0 ? b+'N' : '—'}</td>`; }).join("")}
+          </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <div class="font-bold text-xs uppercase text-slate-700 mb-1.5 border-b pb-1">Confirmed Reservations (${year}) — ${rows.length} Total</div>
+      <table class="w-full text-xs border-collapse">
+        <thead><tr class="border-b bg-slate-50"><th class="p-1.5 text-left">Cabana</th><th class="p-1.5 text-left">Guest</th><th class="p-1.5 text-left">Check-In → Out</th><th class="p-1.5 text-left">Plan</th><th class="p-1.5 text-right">Total / Advance</th></tr></thead>
+        <tbody>
+          ${rows.length === 0 ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">No advance bookings recorded for ${year}.</td></tr>` :
+            rows.map(b => `<tr class="border-b">
+              <td class="p-1.5 font-bold">Cabana ${String(b.cabanaId).padStart(2, "0")}</td>
+              <td class="p-1.5">${esc(b.guestName)} ${b.phone ? `(${esc(b.phone)})` : ""}</td>
+              <td class="p-1.5">${esc(b.checkIn)} → ${esc(b.checkOut)} (${b.nights}N)</td>
+              <td class="p-1.5">${esc(b.mealPlan)} • ${b.pax} pax</td>
+              <td class="p-1.5 text-right">${fmtMoney(b.rate * b.nights, b.currency)} / Adv ${fmtMoney(b.advancePaidLKR || 0)}</td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+  document.getElementById("print-area").innerHTML = html;
+  window.print();
 }
 
 function openNewBookingModal(prefCabId = 1, prefDate = "") {
@@ -4163,7 +4581,7 @@ function submitExpense(e) {
   toast("✅ Expense Recorded!");
 }
 
-// ==================== 9. Z REPORTS (END OF DAY / MONTH / YEAR) ====================
+// ==================== 9. Z REPORTS (END OF DAY / MONTH / YEAR + SERVICE CHARGE) ====================
 let activeZMode = "EOD"; // EOD | EOM | EOY
 
 function setZReportMode(mode) {
@@ -4212,6 +4630,25 @@ function getZPeriodLabel(mode, periodVal) {
   return `End of Year • ${periodVal}`;
 }
 
+function computeServiceChargeTriad(anchorDate, anchorMonth, anchorYear) {
+  const allInvs = state.invoices || [];
+  const calc = (fn) => {
+    const matched = allInvs.filter(i => fn(i.date) && (Number(i.serviceChargeLKR) || 0) > 0);
+    return {
+      amountLKR: matched.reduce((s, i) => s + (Number(i.serviceChargeLKR) || 0), 0),
+      billCount: matched.length
+    };
+  };
+  return {
+    dayLabel: anchorDate,
+    monthLabel: anchorMonth,
+    yearLabel: anchorYear,
+    daily: calc(dt => dt === anchorDate),
+    monthly: calc(dt => dt && dt.startsWith(anchorMonth)),
+    yearly: calc(dt => dt && dt.startsWith(anchorYear))
+  };
+}
+
 function computeZReportData(mode, periodVal) {
   const matchDate = (dt) => {
     if (!dt) return false;
@@ -4226,20 +4663,47 @@ function computeZReportData(mode, periodVal) {
 
   const grossSalesLKR = invs.reduce((s, i) => s + (Number(i.totalLKR) || 0), 0);
   const serviceChargeLKR = invs.reduce((s, i) => s + (Number(i.serviceChargeLKR) || 0), 0);
+  const netSalesExScLKR = Math.max(0, grossSalesLKR - serviceChargeLKR);
   const totalExpensesLKR = exps.reduce((s, e) => s + (Number(e.amountLKR) || 0), 0);
   const netProfitLKR = grossSalesLKR - totalExpensesLKR;
 
-  // Sales by source
+  const scInvs = invs.filter(i => (Number(i.serviceChargeLKR) || 0) > 0);
+  const scBillCount = scInvs.length;
+  const scBills = scInvs.map(i => ({
+    billNo: i.billNo,
+    date: i.date,
+    customerName: i.customerName,
+    cabanaName: i.cabanaName,
+    subtotalLKR: i.subtotalLKR !== undefined ? Number(i.subtotalLKR) : Math.max(0, (Number(i.totalLKR) || 0) - (Number(i.serviceChargeLKR) || 0)),
+    serviceChargeLKR: Number(i.serviceChargeLKR) || 0,
+    serviceChargeLabel: i.serviceChargeLabel || "Service Charge (10%)",
+    totalLKR: Number(i.totalLKR) || 0,
+    paymentMethod: i.paymentMethod || "Cash"
+  }));
+
+  // Anchor dates for Daily / Monthly / Yearly SC Triad
+  const today = todayISO();
+  const anchorDate = mode === "EOD" ? periodVal : (document.getElementById("zr-date")?.value || today);
+  const anchorMonth = mode === "EOM" ? periodVal : (mode === "EOD" ? periodVal.slice(0, 7) : (document.getElementById("zr-month")?.value || today.slice(0, 7)));
+  const anchorYear = mode === "EOY" ? periodVal : periodVal.slice(0, 4);
+  const scTriad = computeServiceChargeTriad(anchorDate, anchorMonth, anchorYear);
+
+  // Sales by source + SC by source
   let cabanaSalesLKR = 0, posSalesLKR = 0, advanceSalesLKR = 0;
+  let cabanaScLKR = 0, posScLKR = 0;
   invs.forEach(i => {
     const bp = String(i.billingPref || "").toLowerCase();
     const cn = String(i.cabanaName || "").toLowerCase();
+    const tot = Number(i.totalLKR) || 0;
+    const sc = Number(i.serviceChargeLKR) || 0;
     if (bp.includes("advance") || cn.includes("(advance)")) {
-      advanceSalesLKR += Number(i.totalLKR) || 0;
+      advanceSalesLKR += tot;
     } else if (cn.includes("restaurant") || bp.includes("direct pos")) {
-      posSalesLKR += Number(i.totalLKR) || 0;
+      posSalesLKR += tot;
+      posScLKR += sc;
     } else {
-      cabanaSalesLKR += Number(i.totalLKR) || 0;
+      cabanaSalesLKR += tot;
+      cabanaScLKR += sc;
     }
   });
 
@@ -4247,9 +4711,11 @@ function computeZReportData(mode, periodVal) {
   const methods = ["Cash", "Card", "Bank Transfer"];
   const byMethod = {};
   methods.forEach(m => {
-    const sales = invs.filter(i => i.paymentMethod === m).reduce((s, i) => s + (Number(i.totalLKR) || 0), 0);
+    const mInvs = invs.filter(i => i.paymentMethod === m);
+    const sales = mInvs.reduce((s, i) => s + (Number(i.totalLKR) || 0), 0);
+    const sc = mInvs.reduce((s, i) => s + (Number(i.serviceChargeLKR) || 0), 0);
     const expenses = exps.filter(e => e.paymentMethod === m).reduce((s, e) => s + (Number(e.amountLKR) || 0), 0);
-    byMethod[m] = { salesLKR: sales, expensesLKR: expenses, netLKR: sales - expenses };
+    byMethod[m] = { salesLKR: sales, serviceChargeLKR: sc, expensesLKR: expenses, netLKR: sales - expenses };
   });
 
   // Sales by currency
@@ -4279,7 +4745,7 @@ function computeZReportData(mode, periodVal) {
   const firstBill = billNos.length ? billNos[billNos.length - 1] : "—";
   const lastBill = billNos.length ? billNos[0] : "—";
 
-  // Sub-period breakdown (Daily rows for EOM, Monthly rows for EOY)
+  // Sub-period breakdown (Daily rows for EOM, Monthly rows for EOY) WITH Service Charge column
   const breakdownRows = [];
   if (mode === "EOM") {
     const daySet = new Set([...invs.map(i => i.date), ...exps.map(e => e.date)]);
@@ -4287,8 +4753,9 @@ function computeZReportData(mode, periodVal) {
       const dInvs = invs.filter(i => i.date === dt);
       const dExps = exps.filter(e => e.date === dt);
       const sLKR = dInvs.reduce((s, i) => s + (Number(i.totalLKR) || 0), 0);
+      const scLKR = dInvs.reduce((s, i) => s + (Number(i.serviceChargeLKR) || 0), 0);
       const eLKR = dExps.reduce((s, e) => s + (Number(e.amountLKR) || 0), 0);
-      breakdownRows.push({ label: dt, bills: dInvs.length, salesLKR: sLKR, expensesLKR: eLKR, netLKR: sLKR - eLKR });
+      breakdownRows.push({ label: dt, bills: dInvs.length, salesLKR: sLKR, serviceChargeLKR: scLKR, expensesLKR: eLKR, netLKR: sLKR - eLKR });
     });
   } else if (mode === "EOY") {
     const mNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -4297,8 +4764,9 @@ function computeZReportData(mode, periodVal) {
       const mInvs = invs.filter(i => i.date && i.date.startsWith(ym));
       const mExps = exps.filter(e => e.date && e.date.startsWith(ym));
       const sLKR = mInvs.reduce((s, i) => s + (Number(i.totalLKR) || 0), 0);
+      const scLKR = mInvs.reduce((s, i) => s + (Number(i.serviceChargeLKR) || 0), 0);
       const eLKR = mExps.reduce((s, e) => s + (Number(e.amountLKR) || 0), 0);
-      breakdownRows.push({ label: `${mNames[m - 1]} ${periodVal}`, bills: mInvs.length, salesLKR: sLKR, expensesLKR: eLKR, netLKR: sLKR - eLKR });
+      breakdownRows.push({ label: `${mNames[m - 1]} ${periodVal}`, bills: mInvs.length, salesLKR: sLKR, serviceChargeLKR: scLKR, expensesLKR: eLKR, netLKR: sLKR - eLKR });
     }
   }
 
@@ -4313,7 +4781,13 @@ function computeZReportData(mode, periodVal) {
     firstBill,
     lastBill,
     grossSalesLKR,
+    netSalesExScLKR,
     serviceChargeLKR,
+    scBillCount,
+    scBills,
+    scTriad,
+    cabanaScLKR,
+    posScLKR,
     totalExpensesLKR,
     netProfitLKR,
     netCashDrawerLKR: byMethod["Cash"].netLKR,
@@ -4347,11 +4821,16 @@ function getActiveZReportData() {
 }
 
 function buildZReportPrintableHTML(zr, zNoLabel = "LIVE PREVIEW") {
+  const netSalesExSc = zr.netSalesExScLKR !== undefined ? zr.netSalesExScLKR : Math.max(0, (zr.grossSalesLKR || 0) - (zr.serviceChargeLKR || 0));
+  const scBillCount = zr.scBillCount || 0;
+  const triad = zr.scTriad || null;
+
   const methodRows = ["Cash", "Card", "Bank Transfer"].map(m => {
-    const row = zr.byMethod[m] || { salesLKR: 0, expensesLKR: 0, netLKR: 0 };
+    const row = zr.byMethod[m] || { salesLKR: 0, serviceChargeLKR: 0, expensesLKR: 0, netLKR: 0 };
     return `<tr class="border-b">
       <td class="py-1.5 font-semibold">${m}</td>
       <td class="py-1.5 text-right text-emerald-700">${fmtMoney(row.salesLKR)}</td>
+      <td class="py-1.5 text-right text-amber-700 font-semibold">${fmtMoney(row.serviceChargeLKR || 0)}</td>
       <td class="py-1.5 text-right text-rose-600">-${fmtMoney(row.expensesLKR)}</td>
       <td class="py-1.5 text-right font-bold">${fmtMoney(row.netLKR)}</td>
     </tr>`;
@@ -4373,19 +4852,72 @@ function buildZReportPrintableHTML(zr, zNoLabel = "LIVE PREVIEW") {
         <td class="py-1 text-right font-semibold text-rose-600">${fmtMoney(ec.amountLKR)}</td>
       </tr>`).join("");
 
+  const scTriadHTML = triad ? `
+    <div class="border border-amber-300 bg-amber-50/70 rounded-xl p-3 mb-4 text-xs">
+      <div class="font-extrabold uppercase tracking-wider text-amber-900 mb-2">🧾 Service Charge Calculation (Daily • Monthly • Yearly)</div>
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="bg-white border border-amber-200 rounded-lg p-2">
+          <div class="text-[10px] font-bold text-slate-500 uppercase">Daily (${esc(triad.dayLabel)})</div>
+          <div class="font-black text-sm text-amber-900 mt-0.5">${fmtMoney(triad.daily.amountLKR)}</div>
+          <div class="text-[10px] text-slate-500">${triad.daily.billCount} bill${triad.daily.billCount === 1 ? '' : 's'}</div>
+        </div>
+        <div class="bg-white border border-amber-200 rounded-lg p-2">
+          <div class="text-[10px] font-bold text-slate-500 uppercase">Monthly (${esc(triad.monthLabel)})</div>
+          <div class="font-black text-sm text-amber-900 mt-0.5">${fmtMoney(triad.monthly.amountLKR)}</div>
+          <div class="text-[10px] text-slate-500">${triad.monthly.billCount} bill${triad.monthly.billCount === 1 ? '' : 's'}</div>
+        </div>
+        <div class="bg-white border border-amber-200 rounded-lg p-2">
+          <div class="text-[10px] font-bold text-slate-500 uppercase">Yearly (${esc(triad.yearLabel)})</div>
+          <div class="font-black text-sm text-amber-900 mt-0.5">${fmtMoney(triad.yearly.amountLKR)}</div>
+          <div class="text-[10px] text-slate-500">${triad.yearly.billCount} bill${triad.yearly.billCount === 1 ? '' : 's'}</div>
+        </div>
+      </div>
+    </div>` : "";
+
+  const eodScBillsTable = zr.mode === "EOD" && (zr.scBills || []).length > 0 ? `
+    <div class="mt-3 mb-3">
+      <div class="font-bold text-xs uppercase text-amber-900 mb-1.5 border-b border-amber-200 pb-1">🧾 Daily Service Charge Bills Breakdown (${zr.scBills.length})</div>
+      <table class="w-full text-[11px]">
+        <thead><tr class="border-b text-slate-500"><th class="py-1 text-left">Bill No</th><th class="py-1 text-left">Guest / Unit</th><th class="py-1 text-right">Subtotal</th><th class="py-1 text-right">Service Chg</th><th class="py-1 text-right">Total</th></tr></thead>
+        <tbody>
+          ${zr.scBills.map(b => `<tr class="border-b">
+            <td class="py-1 font-mono font-bold text-teal-700">${esc(b.billNo)}</td>
+            <td class="py-1">${esc(b.customerName)} (${esc(b.cabanaName)})</td>
+            <td class="py-1 text-right">${fmtMoney(b.subtotalLKR)}</td>
+            <td class="py-1 text-right font-bold text-amber-800">${fmtMoney(b.serviceChargeLKR)}</td>
+            <td class="py-1 text-right font-semibold">${fmtMoney(b.totalLKR)}</td>
+          </tr>`).join("")}
+          <tr class="bg-amber-50 font-black">
+            <td colspan="3" class="py-1.5 px-1 text-amber-950">TOTAL SERVICE CHARGE (${esc(zr.periodValue)})</td>
+            <td class="py-1.5 text-right text-amber-900">${fmtMoney(zr.serviceChargeLKR)}</td>
+            <td class="py-1.5 text-right">${fmtMoney(zr.scBills.reduce((s, b) => s + b.totalLKR, 0))}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>` : "";
+
   const subTable = (zr.breakdownRows || []).length > 0 ? `
     <div class="mt-4">
-      <div class="font-bold text-xs uppercase text-slate-700 mb-1.5 border-b pb-1">${zr.mode === 'EOM' ? 'Daily Breakdown' : 'Monthly Breakdown'}</div>
+      <div class="font-bold text-xs uppercase text-slate-700 mb-1.5 border-b pb-1">${zr.mode === 'EOM' ? 'Daily Sales & Service Charge Breakdown' : 'Monthly Sales & Service Charge Breakdown'}</div>
       <table class="w-full text-[11px]">
-        <thead><tr class="border-b text-slate-500"><th class="py-1 text-left">Period</th><th class="py-1 text-center">Bills</th><th class="py-1 text-right">Sales</th><th class="py-1 text-right">Expenses</th><th class="py-1 text-right">Net</th></tr></thead>
+        <thead><tr class="border-b text-slate-500"><th class="py-1 text-left">Period</th><th class="py-1 text-center">Bills</th><th class="py-1 text-right">Sales</th><th class="py-1 text-right text-amber-800">Service Chg</th><th class="py-1 text-right">Expenses</th><th class="py-1 text-right">Net</th></tr></thead>
         <tbody>
           ${zr.breakdownRows.map(r => `<tr class="border-b">
             <td class="py-1 font-medium">${esc(r.label)}</td>
             <td class="py-1 text-center">${r.bills}</td>
             <td class="py-1 text-right text-emerald-700">${fmtMoney(r.salesLKR)}</td>
+            <td class="py-1 text-right font-semibold text-amber-800">${fmtMoney(r.serviceChargeLKR || 0)}</td>
             <td class="py-1 text-right text-rose-600">${fmtMoney(r.expensesLKR)}</td>
             <td class="py-1 text-right font-bold">${fmtMoney(r.netLKR)}</td>
           </tr>`).join("")}
+          <tr class="bg-slate-100 font-black border-t-2 border-slate-300">
+            <td class="py-1.5 px-1">TOTAL</td>
+            <td class="py-1.5 text-center">${zr.invoiceCount}</td>
+            <td class="py-1.5 text-right text-emerald-800">${fmtMoney(zr.grossSalesLKR)}</td>
+            <td class="py-1.5 text-right text-amber-900">${fmtMoney(zr.serviceChargeLKR)}</td>
+            <td class="py-1.5 text-right text-rose-700">${fmtMoney(zr.totalExpensesLKR)}</td>
+            <td class="py-1.5 text-right">${fmtMoney(zr.netProfitLKR)}</td>
+          </tr>
         </tbody>
       </table>
     </div>` : "";
@@ -4398,10 +4930,15 @@ function buildZReportPrintableHTML(zr, zNoLabel = "LIVE PREVIEW") {
       <p class="text-[10px] text-slate-400">Generated: ${esc(zr.generatedAt)} • Bills: ${zr.invoiceCount} (${esc(zr.firstBill)} → ${esc(zr.lastBill)})</p>
     </div>
 
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-4">
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs mb-4">
       <div class="border rounded-xl p-2.5 bg-emerald-50">
-        <div class="text-emerald-700 font-semibold">Gross Sales</div>
+        <div class="text-emerald-700 font-semibold">Gross Sales (Incl. SC)</div>
         <div class="font-black text-base text-emerald-900">${fmtMoney(zr.grossSalesLKR)}</div>
+      </div>
+      <div class="border border-amber-300 rounded-xl p-2.5 bg-amber-100/80">
+        <div class="text-amber-900 font-bold">🧾 Service Charge (${zr.mode})</div>
+        <div class="font-black text-base text-amber-950">${fmtMoney(zr.serviceChargeLKR)}</div>
+        <div class="text-[10px] text-amber-800">${scBillCount} bill${scBillCount===1?'':'s'} • Excl SC: ${fmtMoney(netSalesExSc)}</div>
       </div>
       <div class="border rounded-xl p-2.5 bg-rose-50">
         <div class="text-rose-700 font-semibold">Total Expenses</div>
@@ -4415,16 +4952,22 @@ function buildZReportPrintableHTML(zr, zNoLabel = "LIVE PREVIEW") {
         <div class="text-amber-800 font-semibold">Net Cash in Drawer</div>
         <div class="font-black text-base text-amber-950">${fmtMoney(zr.netCashDrawerLKR)}</div>
       </div>
+      <div class="border rounded-xl p-2.5 bg-slate-50">
+        <div class="text-slate-600 font-semibold">Net Sales (Excl. SC)</div>
+        <div class="font-black text-base text-slate-900">${fmtMoney(netSalesExSc)}</div>
+      </div>
     </div>
+
+    ${scTriadHTML}
 
     <div class="grid sm:grid-cols-2 gap-4 text-xs mb-3">
       <div>
-        <div class="font-bold uppercase text-slate-700 mb-1.5 border-b pb-1">Sales by Source</div>
+        <div class="font-bold uppercase text-slate-700 mb-1.5 border-b pb-1">Sales & Service Charge by Source</div>
         <div class="space-y-1">
           <div class="flex justify-between"><span>🏖️ Cabana Stays & Checkouts</span><strong>${fmtMoney(zr.cabanaSalesLKR)}</strong></div>
           <div class="flex justify-between"><span>🍽️ Restaurant & Direct POS</span><strong>${fmtMoney(zr.posSalesLKR)}</strong></div>
           <div class="flex justify-between"><span>📅 Advance Deposits</span><strong>${fmtMoney(zr.advanceSalesLKR)}</strong></div>
-          <div class="flex justify-between text-slate-500 border-t pt-1"><span>Includes Service Charge (10%)</span><span>${fmtMoney(zr.serviceChargeLKR)}</span></div>
+          <div class="flex justify-between text-amber-800 font-bold border-t pt-1"><span>🧾 Total Service Charge Collected</span><span>${fmtMoney(zr.serviceChargeLKR)}</span></div>
         </div>
       </div>
       <div>
@@ -4438,10 +4981,12 @@ function buildZReportPrintableHTML(zr, zNoLabel = "LIVE PREVIEW") {
     <div class="text-xs mb-3">
       <div class="font-bold uppercase text-slate-700 mb-1.5 border-b pb-1">Payment Method Reconciliation</div>
       <table class="w-full text-xs">
-        <thead><tr class="border-b text-slate-500"><th class="py-1 text-left">Method</th><th class="py-1 text-right">Sales In</th><th class="py-1 text-right">Expenses Out</th><th class="py-1 text-right">Net Balance</th></tr></thead>
+        <thead><tr class="border-b text-slate-500"><th class="py-1 text-left">Method</th><th class="py-1 text-right">Sales In</th><th class="py-1 text-right text-amber-800">Service Chg</th><th class="py-1 text-right">Expenses Out</th><th class="py-1 text-right">Net Balance</th></tr></thead>
         <tbody>${methodRows}</tbody>
       </table>
     </div>
+
+    ${eodScBillsTable}
 
     <div class="text-xs mb-2">
       <div class="font-bold uppercase text-slate-700 mb-1.5 border-b pb-1">Expenses by Category (${zr.expenseCount} entries)</div>
@@ -4454,6 +4999,108 @@ function buildZReportPrintableHTML(zr, zNoLabel = "LIVE PREVIEW") {
 
     <p class="text-center text-[10px] text-slate-400 mt-4 pt-2 border-t">Sandy Edge Kalpitiya • Resort ERP Z-Report • 1 USD = Rs.${state.rates.USD} | 1 EUR = Rs.${state.rates.EUR}</p>
   `;
+}
+
+function buildStandaloneServiceChargeHTML(zr) {
+  const triad = zr.scTriad || computeServiceChargeTriad(todayISO(), todayISO().slice(0, 7), todayISO().slice(0, 4));
+  let detailTable = "";
+
+  if (zr.mode === "EOD") {
+    detailTable = `
+      <div class="font-bold text-xs uppercase text-slate-700 mb-1.5 border-b pb-1">Daily Service Charge Breakdown — ${esc(zr.periodValue)}</div>
+      <table class="w-full text-xs border-collapse mb-4">
+        <thead><tr class="border-b bg-slate-50 text-slate-600"><th class="p-1.5 text-left">Bill No</th><th class="p-1.5 text-left">Guest / Cabana</th><th class="p-1.5 text-left">Method</th><th class="p-1.5 text-right">Subtotal</th><th class="p-1.5 text-right">Service Charge</th><th class="p-1.5 text-right">Bill Total</th></tr></thead>
+        <tbody>
+          ${(zr.scBills || []).length === 0
+            ? `<tr><td colspan="6" class="p-4 text-center text-slate-400">No service charge bills recorded on ${esc(zr.periodValue)}.</td></tr>`
+            : zr.scBills.map(b => `<tr class="border-b">
+                <td class="p-1.5 font-mono font-bold text-teal-700">${esc(b.billNo)}</td>
+                <td class="p-1.5">${esc(b.customerName)} (${esc(b.cabanaName)})</td>
+                <td class="p-1.5">${esc(b.paymentMethod)}</td>
+                <td class="p-1.5 text-right">${fmtMoney(b.subtotalLKR)}</td>
+                <td class="p-1.5 text-right font-bold text-amber-800">${fmtMoney(b.serviceChargeLKR)}</td>
+                <td class="p-1.5 text-right font-semibold">${fmtMoney(b.totalLKR)}</td>
+              </tr>`).join("")}
+          <tr class="bg-amber-50 font-black border-t-2 border-amber-300">
+            <td colspan="4" class="p-2 text-amber-950">TOTAL DAILY SERVICE CHARGE</td>
+            <td class="p-2 text-right text-amber-900">${fmtMoney(zr.serviceChargeLKR)}</td>
+            <td class="p-2 text-right">${fmtMoney(zr.grossSalesLKR)}</td>
+          </tr>
+        </tbody>
+      </table>`;
+  } else {
+    detailTable = `
+      <div class="font-bold text-xs uppercase text-slate-700 mb-1.5 border-b pb-1">${zr.mode === 'EOM' ? 'Daily Service Charge Breakdown (End of Month)' : 'Monthly Service Charge Breakdown (End of Year)'} — ${esc(zr.periodLabel)}</div>
+      <table class="w-full text-xs border-collapse mb-4">
+        <thead><tr class="border-b bg-slate-50 text-slate-600"><th class="p-1.5 text-left">Period</th><th class="p-1.5 text-center">Bills</th><th class="p-1.5 text-right">Gross Sales</th><th class="p-1.5 text-right">Service Charge</th></tr></thead>
+        <tbody>
+          ${(zr.breakdownRows || []).length === 0
+            ? `<tr><td colspan="4" class="p-4 text-center text-slate-400">No records in this period.</td></tr>`
+            : zr.breakdownRows.map(r => `<tr class="border-b">
+                <td class="p-1.5 font-semibold">${esc(r.label)}</td>
+                <td class="p-1.5 text-center">${r.bills}</td>
+                <td class="p-1.5 text-right">${fmtMoney(r.salesLKR)}</td>
+                <td class="p-1.5 text-right font-bold text-amber-800">${fmtMoney(r.serviceChargeLKR || 0)}</td>
+              </tr>`).join("")}
+          <tr class="bg-amber-50 font-black border-t-2 border-amber-300">
+            <td class="p-2 text-amber-950">TOTAL ${zr.mode === 'EOM' ? 'MONTHLY' : 'YEARLY'} SERVICE CHARGE</td>
+            <td class="p-2 text-center">${zr.invoiceCount}</td>
+            <td class="p-2 text-right">${fmtMoney(zr.grossSalesLKR)}</td>
+            <td class="p-2 text-right text-amber-900">${fmtMoney(zr.serviceChargeLKR)}</td>
+          </tr>
+        </tbody>
+      </table>`;
+  }
+
+  return `
+    <div class="text-center border-b pb-3 mb-4">
+      <h2 class="text-xl font-black tracking-wide">SANDY EDGE • KALPITIYA</h2>
+      <p class="text-xs font-extrabold text-amber-800 uppercase tracking-wider mt-0.5">OFFICIAL SERVICE CHARGE REPORT — ${esc(zr.periodLabel)}</p>
+      <p class="text-[11px] text-slate-500">Kandakkuliya, Kudawa, Kalpitiya, Sri Lanka</p>
+      <p class="text-[10px] text-slate-400">Printed: ${esc(zr.generatedAt)}</p>
+    </div>
+
+    <div class="grid grid-cols-3 gap-2 text-center text-xs mb-4">
+      <div class="border border-amber-300 bg-amber-50 rounded-xl p-3">
+        <div class="text-[10px] font-bold text-amber-800 uppercase">Daily SC (${esc(triad.dayLabel)})</div>
+        <div class="font-black text-base text-amber-950 mt-0.5">${fmtMoney(triad.daily.amountLKR)}</div>
+        <div class="text-[10px] text-slate-500">${triad.daily.billCount} bills</div>
+      </div>
+      <div class="border border-amber-300 bg-amber-50 rounded-xl p-3">
+        <div class="text-[10px] font-bold text-amber-800 uppercase">Monthly SC (${esc(triad.monthLabel)})</div>
+        <div class="font-black text-base text-amber-950 mt-0.5">${fmtMoney(triad.monthly.amountLKR)}</div>
+        <div class="text-[10px] text-slate-500">${triad.monthly.billCount} bills</div>
+      </div>
+      <div class="border border-slate-800 bg-slate-900 text-white rounded-xl p-3">
+        <div class="text-[10px] font-bold text-amber-400 uppercase">Yearly SC (${esc(triad.yearLabel)})</div>
+        <div class="font-black text-base text-white mt-0.5">${fmtMoney(triad.yearly.amountLKR)}</div>
+        <div class="text-[10px] text-slate-300">${triad.yearly.billCount} bills</div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3 text-xs mb-4 border rounded-xl p-3 bg-slate-50">
+      <div class="flex justify-between"><span>🏖️ Cabana Checkout SC:</span><strong>${fmtMoney(zr.cabanaScLKR || 0)}</strong></div>
+      <div class="flex justify-between"><span>🍽️ Restaurant / POS SC:</span><strong>${fmtMoney(zr.posScLKR || 0)}</strong></div>
+      <div class="flex justify-between"><span>💵 Cash SC Collected:</span><strong>${fmtMoney(zr.byMethod?.Cash?.serviceChargeLKR || 0)}</strong></div>
+      <div class="flex justify-between"><span>💳 Card + 🏦 Bank SC:</span><strong>${fmtMoney((zr.byMethod?.Card?.serviceChargeLKR || 0) + (zr.byMethod?.["Bank Transfer"]?.serviceChargeLKR || 0))}</strong></div>
+    </div>
+
+    ${detailTable}
+
+    <div class="grid grid-cols-3 gap-6 mt-10 pt-4 text-center text-[11px] text-slate-600">
+      <div class="border-t border-slate-400 pt-1.5">Prepared By</div>
+      <div class="border-t border-slate-400 pt-1.5">Manager Approval</div>
+      <div class="border-t border-slate-400 pt-1.5">Date & Stamp</div>
+    </div>
+  `;
+}
+
+function printServiceChargeReport() {
+  requireOwner(() => {
+    const zr = getActiveZReportData();
+    document.getElementById("print-area").innerHTML = buildStandaloneServiceChargeHTML(zr);
+    window.print();
+  });
 }
 
 function renderZReport() {
@@ -4490,7 +5137,7 @@ function renderZReport() {
     ? `<tr><td colspan="7" class="p-6 text-center text-slate-400 text-xs">No Z-Reports closed yet. Click <strong>🔒 Close & Save Z-Report</strong> above at the end of the day, month, or year.</td></tr>`
     : hist.map(z => `<tr class="hover:bg-slate-50">
         <td class="p-3 font-mono font-bold text-purple-700">${esc(z.zNo)}</td>
-        <td class="p-3"><div class="font-bold text-xs">${esc(z.periodLabel)}</div><div class="text-[10px] text-slate-500">${z.invoiceCount} bills • ${z.expenseCount} expenses</div></td>
+        <td class="p-3"><div class="font-bold text-xs">${esc(z.periodLabel)}</div><div class="text-[10px] text-slate-500">${z.invoiceCount} bills • SC: ${fmtMoney(z.serviceChargeLKR || 0)}</div></td>
         <td class="p-3 text-xs text-slate-500">${esc(z.generatedAt)}</td>
         <td class="p-3 text-right font-bold text-emerald-700">${fmtMoney(z.grossSalesLKR)}</td>
         <td class="p-3 text-right font-semibold text-rose-600">${fmtMoney(z.totalExpensesLKR)}</td>
@@ -4526,10 +5173,13 @@ function viewSavedZReport(id) {
   openModal(`
     ${html}
     <div class="mt-4 pt-3 border-t flex flex-wrap justify-between gap-2">
-      <button onclick="shareZReportImage('${z.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold">📸 Share WhatsApp Image</button>
+      <div class="flex gap-1.5">
+        <button onclick="shareZReportImage('${z.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-bold">📸 WhatsApp</button>
+        <button onclick="document.getElementById('print-area').innerHTML = buildStandaloneServiceChargeHTML(state.zReports.find(x => x.id === '${z.id}')); window.print();" class="bg-amber-500 hover:bg-amber-600 text-slate-950 px-3 py-2 rounded-xl text-xs font-bold">🧾 Print SC</button>
+      </div>
       <div class="flex gap-2">
         <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-xs font-bold">Close</button>
-        <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">🖨️ Print / PDF</button>
+        <button onclick="document.getElementById('print-area').innerHTML = buildZReportPrintableHTML(state.zReports.find(x => x.id === '${z.id}'), '${esc(z.zNo)}'); window.print();" class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">🖨️ Print Z</button>
       </div>
     </div>
   `);
@@ -4556,6 +5206,7 @@ function printCurrentZReport() {
 function exportZReportCSV() {
   requireOwner(() => {
     const zr = getActiveZReportData();
+    const triad = zr.scTriad || computeServiceChargeTriad(todayISO(), todayISO().slice(0, 7), todayISO().slice(0, 4));
     const rows = [
       ["SANDY EDGE KALPITIYA - Z REPORT", zr.periodLabel],
       ["Generated At", zr.generatedAt],
@@ -4563,19 +5214,25 @@ function exportZReportCSV() {
       ["Bill Range", `${zr.firstBill} to ${zr.lastBill}`],
       [],
       ["SUMMARY", "Amount (LKR)"],
-      ["Gross Sales", zr.grossSalesLKR],
+      ["Gross Sales (Incl. Service Charge)", zr.grossSalesLKR],
+      ["Net Sales (Excl. Service Charge)", zr.netSalesExScLKR],
+      ["Service Charge Collected (Selected Period)", zr.serviceChargeLKR],
       ["Total Expenses", zr.totalExpensesLKR],
       ["Net Profit / Loss", zr.netProfitLKR],
       ["Net Cash in Drawer", zr.netCashDrawerLKR],
-      ["Service Charge (10%) Included", zr.serviceChargeLKR],
+      [],
+      ["SERVICE CHARGE SUMMARY (DAILY / MONTHLY / YEARLY)", "Period", "Bills", "Amount (LKR)"],
+      ["Daily Service Charge", triad.dayLabel, triad.daily.billCount, triad.daily.amountLKR],
+      ["Monthly Service Charge", triad.monthLabel, triad.monthly.billCount, triad.monthly.amountLKR],
+      ["Yearly Service Charge", triad.yearLabel, triad.yearly.billCount, triad.yearly.amountLKR],
       [],
       ["SALES BY SOURCE", "Amount (LKR)"],
       ["Cabana Stays & Checkouts", zr.cabanaSalesLKR],
       ["Restaurant & Direct POS", zr.posSalesLKR],
       ["Advance Deposits", zr.advanceSalesLKR],
       [],
-      ["PAYMENT METHOD RECONCILIATION", "Sales In (LKR)", "Expenses Out (LKR)", "Net Balance (LKR)"],
-      ...["Cash", "Card", "Bank Transfer"].map(m => [m, zr.byMethod[m].salesLKR, zr.byMethod[m].expensesLKR, zr.byMethod[m].netLKR]),
+      ["PAYMENT METHOD RECONCILIATION", "Sales In (LKR)", "Service Charge (LKR)", "Expenses Out (LKR)", "Net Balance (LKR)"],
+      ...["Cash", "Card", "Bank Transfer"].map(m => [m, zr.byMethod[m].salesLKR, zr.byMethod[m].serviceChargeLKR || 0, zr.byMethod[m].expensesLKR, zr.byMethod[m].netLKR]),
       [],
       ["SALES BY CURRENCY", "Bill Count", "Original Total", "LKR Equivalent"],
       ...["LKR", "USD", "EUR"].map(c => [c, zr.byCurrency[c].count, zr.byCurrency[c].origTotal, zr.byCurrency[c].lkrTotal]),
@@ -4584,8 +5241,8 @@ function exportZReportCSV() {
       ...(zr.expByCat.length ? zr.expByCat.map(e => [e.category, e.amountLKR]) : [["None", 0]])
     ];
     if (zr.breakdownRows && zr.breakdownRows.length > 0) {
-      rows.push([], [zr.mode === "EOM" ? "DAILY BREAKDOWN" : "MONTHLY BREAKDOWN", "Bills", "Sales (LKR)", "Expenses (LKR)", "Net (LKR)"]);
-      zr.breakdownRows.forEach(r => rows.push([r.label, r.bills, r.salesLKR, r.expensesLKR, r.netLKR]));
+      rows.push([], [zr.mode === "EOM" ? "DAILY BREAKDOWN" : "MONTHLY BREAKDOWN", "Bills", "Sales (LKR)", "Service Charge (LKR)", "Expenses (LKR)", "Net (LKR)"]);
+      zr.breakdownRows.forEach(r => rows.push([r.label, r.bills, r.salesLKR, r.serviceChargeLKR || 0, r.expensesLKR, r.netLKR]));
     }
     downloadCSV(`SandyEdge_ZReport_${zr.mode}_${zr.periodValue}.csv`, rows);
   });
@@ -4597,10 +5254,12 @@ function renderZReportToCanvas(zr, zNoLabel = "Z-REPORT") {
   const fontBase = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
   const expCats = (zr.expByCat || []).slice(0, 10);
   const subRows = (zr.breakdownRows || []).filter(r => r.bills > 0 || r.salesLKR > 0 || r.expensesLKR > 0).slice(0, 15);
+  const triad = zr.scTriad || null;
 
   const H = 100
     + 170 // header
-    + 220 // 2x2 KPI cards
+    + 325 // 3x2 KPI cards (incl Service Charge & Net Sales ex SC)
+    + (triad ? 150 : 0) // Daily/Monthly/Yearly SC box
     + 220 // Sales by source
     + 230 // Payment method table
     + 190 // Currency breakdown
@@ -4644,12 +5303,15 @@ function renderZReportToCanvas(zr, zNoLabel = "Z-REPORT") {
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(W - padX, y); ctx.stroke();
 
-  // 2x2 KPI Boxes
+  // 2x3 KPI Boxes
   y += 28;
   const boxW = (W - padX * 2 - 24) / 2;
   const boxH = 88;
+  const netSalesExSc = zr.netSalesExScLKR !== undefined ? zr.netSalesExScLKR : Math.max(0, (zr.grossSalesLKR || 0) - (zr.serviceChargeLKR || 0));
   const kpis = [
-    { label: "GROSS SALES", val: fmtMoney(zr.grossSalesLKR), bg: "#ecfdf5", fg: "#065f46", sub: "#059669" },
+    { label: "GROSS SALES (INCL. SC)", val: fmtMoney(zr.grossSalesLKR), bg: "#ecfdf5", fg: "#065f46", sub: "#059669" },
+    { label: `SERVICE CHARGE (${zr.mode})`, val: fmtMoney(zr.serviceChargeLKR), bg: "#fef3c7", fg: "#78350f", sub: "#b45309" },
+    { label: "NET SALES (EXCL. SC)", val: fmtMoney(netSalesExSc), bg: "#f8fafc", fg: "#0f172a", sub: "#475569" },
     { label: "TOTAL EXPENSES", val: fmtMoney(zr.totalExpensesLKR), bg: "#fff1f2", fg: "#9f1239", sub: "#e11d48" },
     { label: "NET PROFIT / LOSS", val: fmtMoney(zr.netProfitLKR), bg: "#0f172a", fg: zr.netProfitLKR >= 0 ? "#34d399" : "#fb7185", sub: "#fbbf24" },
     { label: "NET CASH IN DRAWER", val: fmtMoney(zr.netCashDrawerLKR), bg: "#fffbeb", fg: "#78350f", sub: "#b45309" }
@@ -4658,20 +5320,48 @@ function renderZReportToCanvas(zr, zNoLabel = "Z-REPORT") {
     const col = idx % 2;
     const row = Math.floor(idx / 2);
     const bx = padX + col * (boxW + 24);
-    const by = y + row * (boxH + 18);
+    const by = y + row * (boxH + 16);
     ctx.fillStyle = k.bg;
     ctx.fillRect(bx, by, boxW, boxH);
     ctx.strokeStyle = "#e2e8f0";
     ctx.strokeRect(bx, by, boxW, boxH);
     ctx.textAlign = "left";
     ctx.fillStyle = k.sub;
-    ctx.font = `700 20px ${fontBase}`;
-    ctx.fillText(k.label, bx + 22, by + 32);
+    ctx.font = `700 19px ${fontBase}`;
+    ctx.fillText(k.label, bx + 20, by + 32);
     ctx.fillStyle = k.fg;
-    ctx.font = `900 34px ${fontBase}`;
-    ctx.fillText(k.val, bx + 22, by + 72);
+    ctx.font = `900 32px ${fontBase}`;
+    ctx.fillText(k.val, bx + 20, by + 72);
   });
-  y += boxH * 2 + 48;
+  y += boxH * 3 + 56;
+
+  // Service Charge Triad Banner (Daily / Monthly / Yearly)
+  if (triad) {
+    ctx.fillStyle = "#fffbeb";
+    ctx.fillRect(padX, y, W - padX * 2, 118);
+    ctx.strokeStyle = "#fcd34d";
+    ctx.strokeRect(padX, y, W - padX * 2, 118);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#92400e";
+    ctx.font = `800 20px ${fontBase}`;
+    ctx.fillText("SERVICE CHARGE SUMMARY (DAILY • MONTHLY • YEARLY)", padX + 20, y + 32);
+
+    const colW = (W - padX * 2 - 40) / 3;
+    [
+      [`DAILY (${triad.dayLabel})`, fmtMoney(triad.daily.amountLKR)],
+      [`MONTHLY (${triad.monthLabel})`, fmtMoney(triad.monthly.amountLKR)],
+      [`YEARLY (${triad.yearLabel})`, fmtMoney(triad.yearly.amountLKR)]
+    ].forEach(([lbl, val], idx) => {
+      const cx = padX + 20 + idx * colW;
+      ctx.fillStyle = "#64748b";
+      ctx.font = `700 17px ${fontBase}`;
+      ctx.fillText(lbl, cx, y + 66);
+      ctx.fillStyle = "#78350f";
+      ctx.font = `900 26px ${fontBase}`;
+      ctx.fillText(val, cx, y + 100);
+    });
+    y += 148;
+  }
 
   const drawSectionHeader = (title) => {
     ctx.textAlign = "left";
@@ -4691,15 +5381,15 @@ function renderZReportToCanvas(zr, zNoLabel = "Z-REPORT") {
     ["Cabana Stays & Checkouts", fmtMoney(zr.cabanaSalesLKR)],
     ["Restaurant & Direct POS", fmtMoney(zr.posSalesLKR)],
     ["Advance Deposits", fmtMoney(zr.advanceSalesLKR)],
-    ["Includes Service Charge (10%)", fmtMoney(zr.serviceChargeLKR)]
+    ["Total Service Charge Collected", fmtMoney(zr.serviceChargeLKR)]
   ];
   sources.forEach(([lbl, val], idx) => {
     ctx.textAlign = "left";
-    ctx.fillStyle = idx === 3 ? "#64748b" : "#1e293b";
-    ctx.font = `${idx === 3 ? '400' : '600'} 25px ${fontBase}`;
+    ctx.fillStyle = idx === 3 ? "#92400e" : "#1e293b";
+    ctx.font = `${idx === 3 ? '700' : '600'} 25px ${fontBase}`;
     ctx.fillText(lbl, padX, y);
     ctx.textAlign = "right";
-    ctx.fillStyle = idx === 3 ? "#64748b" : "#0f172a";
+    ctx.fillStyle = idx === 3 ? "#92400e" : "#0f172a";
     ctx.font = `700 25px ${fontBase}`;
     ctx.fillText(val, W - padX, y);
     y += 40;
@@ -4766,22 +5456,22 @@ function renderZReportToCanvas(zr, zNoLabel = "Z-REPORT") {
     });
   }
 
-  // Optional Daily/Monthly breakdown
+  // Optional Daily/Monthly breakdown with Service Charge
   if (subRows.length > 0) {
     y += 18;
-    drawSectionHeader(zr.mode === "EOM" ? "DAILY SUMMARY" : "MONTHLY SUMMARY");
+    drawSectionHeader(zr.mode === "EOM" ? "DAILY SUMMARY (SALES / SC / NET)" : "MONTHLY SUMMARY (SALES / SC / NET)");
     subRows.forEach(r => {
       ctx.textAlign = "left";
       ctx.fillStyle = "#1e293b";
-      ctx.font = `600 22px ${fontBase}`;
+      ctx.font = `600 21px ${fontBase}`;
       ctx.fillText(`${r.label} (${r.bills})`, padX, y);
       ctx.textAlign = "right";
       ctx.fillStyle = "#059669";
-      ctx.fillText(fmtMoney(r.salesLKR), padX + 520, y);
-      ctx.fillStyle = "#e11d48";
-      ctx.fillText(`-${fmtMoney(r.expensesLKR)}`, padX + 730, y);
+      ctx.fillText(fmtMoney(r.salesLKR), padX + 510, y);
+      ctx.fillStyle = "#b45309";
+      ctx.fillText(`SC ${fmtMoney(r.serviceChargeLKR || 0)}`, padX + 735, y);
       ctx.fillStyle = "#0f172a";
-      ctx.font = `700 22px ${fontBase}`;
+      ctx.font = `700 21px ${fontBase}`;
       ctx.fillText(fmtMoney(r.netLKR), W - padX, y);
       y += 38;
     });
