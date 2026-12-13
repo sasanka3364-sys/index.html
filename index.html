@@ -181,8 +181,9 @@
         <button onclick="openShareModal()" class="bg-teal-50 text-teal-700 border border-teal-200 px-2.5 py-1.5 rounded-xl text-xs font-bold hover:bg-teal-100">
           🔗 Share
         </button>
-        <button onclick="openRatesModal()" class="bg-slate-900 text-amber-400 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold hover:bg-slate-800">
-          💱 LKR/USD
+        <button onclick="openRatesModal()" id="hdr-rate-btn" class="bg-slate-900 text-amber-400 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold hover:bg-slate-800 flex items-center gap-1.5" title="Live USD/EUR Exchange Rate & Converter">
+          <span id="hdr-rate-dot" class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+          <span id="hdr-rate-txt">💱 LKR/USD</span>
         </button>
       </div>
     </header>
@@ -694,6 +695,7 @@ function createCleanState() {
   return {
     ownerPin: "",
     rates: { USD: 300, EUR: 325 },
+    rateMeta: { autoUpdate: true, liveUSD: 0, liveEUR: 0, adjUSD: 0, adjEUR: 0, updatedAt: "", updatedTs: 0, source: "" },
     invoiceSeq: 1001,
     zSeq: 101,
     cabanas,
@@ -757,6 +759,16 @@ function normalizeState(raw) {
     ...raw,
     ownerPin: String(raw.ownerPin || ""),
     rates: { USD: Number(raw.rates?.USD) || 300, EUR: Number(raw.rates?.EUR) || 325 },
+    rateMeta: {
+      autoUpdate: raw.rateMeta?.autoUpdate !== undefined ? !!raw.rateMeta.autoUpdate : true,
+      liveUSD: Number(raw.rateMeta?.liveUSD) || 0,
+      liveEUR: Number(raw.rateMeta?.liveEUR) || 0,
+      adjUSD: Number(raw.rateMeta?.adjUSD) || 0,
+      adjEUR: Number(raw.rateMeta?.adjEUR) || 0,
+      updatedAt: String(raw.rateMeta?.updatedAt || ""),
+      updatedTs: Number(raw.rateMeta?.updatedTs) || 0,
+      source: String(raw.rateMeta?.source || "")
+    },
     invoiceSeq: Number(raw.invoiceSeq) || 1001,
     cabanas: normalizedCabanas,
     repairLogs: Array.isArray(raw.repairLogs) ? raw.repairLogs : [],
@@ -810,18 +822,155 @@ const diffDays = (startISO, endISO) => {
 const nowTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
 
-function toLKR(amount, curr) {
+function getInvoiceRates(inv) {
+  return {
+    USD: Number(inv?.rateUSD) || Number(state.rates?.USD) || 300,
+    EUR: Number(inv?.rateEUR) || Number(state.rates?.EUR) || 325
+  };
+}
+
+function toLKR(amount, curr, customRates = null) {
   const n = Number(amount) || 0;
-  if (curr === "USD") return Math.round(n * (state.rates.USD || 300));
-  if (curr === "EUR") return Math.round(n * (state.rates.EUR || 325));
+  const r = customRates || state.rates || { USD: 300, EUR: 325 };
+  if (curr === "USD") return Math.round(n * (Number(r.USD) || 300));
+  if (curr === "EUR") return Math.round(n * (Number(r.EUR) || 325));
   return Math.round(n);
 }
 
-function fromLKR(lkr, curr) {
+function fromLKR(lkr, curr, customRates = null) {
   const n = Number(lkr) || 0;
-  if (curr === "USD") return +(n / (state.rates.USD || 300)).toFixed(2);
-  if (curr === "EUR") return +(n / (state.rates.EUR || 325)).toFixed(2);
+  const r = customRates || state.rates || { USD: 300, EUR: 325 };
+  if (curr === "USD") return +(n / (Number(r.USD) || 300)).toFixed(2);
+  if (curr === "EUR") return +(n / (Number(r.EUR) || 325)).toFixed(2);
   return Math.round(n);
+}
+
+let isFetchingLiveRates = false;
+let lastRateFetchError = "";
+
+async function fetchLiveExchangeRates(forceToast = false, reopenModal = false) {
+  if (isFetchingLiveRates) return false;
+  if (!forceToast && state.rateMeta && state.rateMeta.autoUpdate === false) return false;
+
+  isFetchingLiveRates = true;
+  const dot = document.getElementById("hdr-rate-dot");
+  if (dot) dot.className = "w-2 h-2 rounded-full bg-amber-400 animate-pulse inline-block";
+
+  const providers = [
+    {
+      name: "ExchangeRate-API",
+      url: "https://open.er-api.com/v6/latest/USD",
+      parse: (d) => {
+        const lkr = Number(d?.rates?.LKR);
+        const eur = Number(d?.rates?.EUR);
+        return (lkr > 100 && eur > 0) ? { usd: lkr, eur: lkr / eur } : null;
+      }
+    },
+    {
+      name: "Fawaz Currency API",
+      url: "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json",
+      parse: (d) => {
+        const lkr = Number(d?.usd?.lkr);
+        const eur = Number(d?.usd?.eur);
+        return (lkr > 100 && eur > 0) ? { usd: lkr, eur: lkr / eur } : null;
+      }
+    },
+    {
+      name: "ExchangeRate v4",
+      url: "https://api.exchangerate-api.com/v4/latest/USD",
+      parse: (d) => {
+        const lkr = Number(d?.rates?.LKR);
+        const eur = Number(d?.rates?.EUR);
+        return (lkr > 100 && eur > 0) ? { usd: lkr, eur: lkr / eur } : null;
+      }
+    }
+  ];
+
+  let fetched = null;
+  let sourceName = "";
+
+  for (const p of providers) {
+    try {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+      const res = await fetch(p.url, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+      if (timer) clearTimeout(timer);
+      if (!res.ok) continue;
+      const json = await res.json();
+      const parsed = p.parse(json);
+      if (parsed && parsed.usd > 100 && parsed.usd < 1000 && parsed.eur > 100 && parsed.eur < 1200) {
+        fetched = { usd: +parsed.usd.toFixed(2), eur: +parsed.eur.toFixed(2) };
+        sourceName = p.name;
+        break;
+      }
+    } catch (e) {
+      // Try next provider silently
+    }
+  }
+
+  isFetchingLiveRates = false;
+
+  if (!fetched) {
+    lastRateFetchError = "Offline or unable to reach live rate server. Using last saved rate.";
+    updateHeaderRateBadge();
+    if (forceToast) toast("⚠️ Could not fetch live rate (Offline) — using last saved rate.");
+    return false;
+  }
+
+  lastRateFetchError = "";
+  if (!state.rateMeta) state.rateMeta = { autoUpdate: true, liveUSD: 0, liveEUR: 0, adjUSD: 0, adjEUR: 0, updatedAt: "", updatedTs: 0, source: "" };
+  const prevUSD = Number(state.rates.USD) || 0;
+  const prevEUR = Number(state.rates.EUR) || 0;
+  const adjUSD = Number(state.rateMeta.adjUSD) || 0;
+  const adjEUR = Number(state.rateMeta.adjEUR) || 0;
+
+  state.rateMeta.liveUSD = fetched.usd;
+  state.rateMeta.liveEUR = fetched.eur;
+  state.rateMeta.updatedAt = `${todayISO()} ${nowTime()}`;
+  state.rateMeta.updatedTs = Date.now();
+  state.rateMeta.source = sourceName;
+
+  if (state.rateMeta.autoUpdate !== false) {
+    state.rates.USD = Math.max(1, +(fetched.usd + adjUSD).toFixed(2));
+    state.rates.EUR = Math.max(1, +(fetched.eur + adjEUR).toFixed(2));
+  }
+
+  const changed = Math.abs(state.rates.USD - prevUSD) >= 0.01 || Math.abs(state.rates.EUR - prevEUR) >= 0.01;
+  localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
+  renderAll();
+
+  if (changed || forceToast) {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => pushToCloud(false), 600);
+  }
+  if (reopenModal) openRatesModal();
+  if (forceToast) toast(`✅ Live Rate Updated: $1 = Rs. ${state.rates.USD} | €1 = Rs. ${state.rates.EUR}`);
+  return true;
+}
+
+function shouldAutoFetchRates() {
+  if (state.rateMeta && state.rateMeta.autoUpdate === false) return false;
+  const lastTs = Number(state.rateMeta?.updatedTs) || 0;
+  const lastDate = String(state.rateMeta?.updatedAt || "").slice(0, 10);
+  if (!lastTs || lastDate !== todayISO()) return true;
+  return (Date.now() - lastTs) > 60 * 60 * 1000; // Refresh every 60 minutes
+}
+
+function updateHeaderRateBadge() {
+  const txtEl = document.getElementById("hdr-rate-txt");
+  const dotEl = document.getElementById("hdr-rate-dot");
+  if (txtEl) txtEl.textContent = `$1 = ${Number(state.rates.USD).toFixed(2)}`;
+  if (dotEl) {
+    if (isFetchingLiveRates) {
+      dotEl.className = "w-2 h-2 rounded-full bg-amber-400 animate-pulse inline-block";
+    } else if (state.rateMeta?.autoUpdate !== false && !lastRateFetchError) {
+      dotEl.className = "w-2 h-2 rounded-full bg-emerald-400 inline-block";
+    } else if (lastRateFetchError) {
+      dotEl.className = "w-2 h-2 rounded-full bg-rose-400 inline-block";
+    } else {
+      dotEl.className = "w-2 h-2 rounded-full bg-slate-400 inline-block";
+    }
+  }
 }
 
 function fmtMoney(amount, curr = "LKR") {
@@ -1136,8 +1285,15 @@ setInterval(() => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !isModalOpen() && !saveTimer) {
     syncFromCloud(false, true);
+    if (shouldAutoFetchRates()) fetchLiveExchangeRates(false, false);
   }
 });
+
+setInterval(() => {
+  if (!document.hidden && shouldAutoFetchRates()) {
+    fetchLiveExchangeRates(false, false);
+  }
+}, 30 * 60 * 1000);
 
 // ==================== SHARE MODAL ====================
 function openShareModal() {
@@ -1281,7 +1437,9 @@ function closeModal() {
 
 // ==================== RENDER ALL ====================
 function renderAll() {
-  document.getElementById("today-date").textContent = new Date().toDateString() + ` • 1 USD = Rs.${state.rates.USD} | 1 EUR = Rs.${state.rates.EUR}`;
+  const rateTag = state.rateMeta?.autoUpdate !== false ? "Live" : "Manual";
+  document.getElementById("today-date").textContent = new Date().toDateString() + ` • ${rateTag} $1 = Rs.${state.rates.USD} | €1 = Rs.${state.rates.EUR}`;
+  updateHeaderRateBadge();
   const occCount = state.cabanas.filter(c => c.status === "occupied").length;
   document.getElementById("badge-occ").textContent = `${occCount}/${TOTAL_CABANAS}`;
 
@@ -1799,6 +1957,11 @@ function openCabanaModal(id) {
         </div>
       </div>
       ${scEnabled ? `<div class="text-[11px] text-amber-900">Visible on bill as <strong>${esc(checkoutScLabel)}</strong>: <strong>${fmtMoney(checkoutScLKR)}</strong>${scScope==='food' ? ` <span class="text-slate-600">(Food: ${fmtMoney(Math.max(0, foodFolioLKR))}${laundryFolioLKR > 0 ? ' • Laundry excluded' : ''})</span>` : (laundryFolioLKR > 0 ? ' <span class="text-slate-600">(Laundry excluded)</span>' : '')}</div>` : `<div class="text-[10px] text-slate-500">Applies to Food Only by default (Laundry & Experiences are never charged Service Charge).</div>`}
+    </div>
+
+    <div class="flex items-center justify-between bg-slate-100 rounded-xl px-3 py-1.5 text-[11px] mb-2">
+      <span class="text-slate-600 font-semibold">💱 ${state.rateMeta?.autoUpdate !== false ? 'Live Rate' : 'Rate'}: <strong class="text-slate-900">$1 = Rs.${state.rates.USD}</strong> • <strong class="text-slate-900">€1 = Rs.${state.rates.EUR}</strong></span>
+      <button type="button" onclick="fetchLiveExchangeRates(true, false).then(() => openCabanaModal(${c.id}))" class="text-teal-700 hover:text-teal-900 font-extrabold">↻ Update</button>
     </div>
 
     <div class="grid grid-cols-2 gap-2 text-xs mb-4">
@@ -3570,13 +3733,18 @@ function saveMenuItem(e) {
 function createInvoice(data) {
   const year = new Date().getFullYear();
   const billNo = `SE-${year}-${state.invoiceSeq++}`;
+  const rateUSD = Number(state.rates?.USD) || 300;
+  const rateEUR = Number(state.rates?.EUR) || 325;
+  const invRates = { USD: rateUSD, EUR: rateEUR };
   const inv = {
     id: "inv_" + Date.now(),
     billNo,
     date: todayISO(),
     time: nowTime(),
+    rateUSD,
+    rateEUR,
     ...data,
-    totalInCurrency: fromLKR(data.totalLKR, data.currency)
+    totalInCurrency: fromLKR(data.totalLKR, data.currency, invRates)
   };
   state.invoices.unshift(inv);
   return inv;
@@ -3651,10 +3819,11 @@ function renderReceiptToCanvas(inv) {
   const drawRows = [];
   mCtx.font = `400 ${itemFont}`;
 
+  const invRates = getInvoiceRates(inv);
   const pushItemRow = (it) => {
     const descStr = `${it.name || ""}${it.included ? " (Included)" : ""}`;
     const lines = wrapCanvasText(mCtx, descStr, descMax);
-    const amtStr = fmtMoney(fromLKR(it.totalLKR, inv.currency), inv.currency);
+    const amtStr = fmtMoney(fromLKR(it.totalLKR, inv.currency, invRates), inv.currency);
     drawRows.push({ kind: "item", lines, amtStr, included: !!it.included });
   };
 
@@ -3666,7 +3835,7 @@ function renderReceiptToCanvas(inv) {
     if (sec.foodItems.length > 0) {
       drawRows.push({ kind: "section", title: "FOOD & BEVERAGES" });
       sec.foodItems.forEach(pushItemRow);
-      drawRows.push({ kind: "foodTotal", label: "Food Total", amtStr: fmtMoney(fromLKR(sec.foodTotalLKR, inv.currency), inv.currency) });
+      drawRows.push({ kind: "foodTotal", label: "Food Total", amtStr: fmtMoney(fromLKR(sec.foodTotalLKR, inv.currency, invRates), inv.currency) });
     }
     if (sec.otherItems.length > 0) {
       drawRows.push({ kind: "section", title: "LAUNDRY & OTHER SERVICES" });
@@ -3873,7 +4042,7 @@ function renderReceiptToCanvas(inv) {
     ctx.fillText("Subtotal", padX, y + 12);
     ctx.textAlign = "right";
     ctx.fillStyle = "#334155";
-    ctx.fillText(fmtMoney(fromLKR(subLKR, inv.currency), inv.currency), W - padX, y + 12);
+    ctx.fillText(fmtMoney(fromLKR(subLKR, inv.currency, invRates), inv.currency), W - padX, y + 12);
 
     y += 48;
     ctx.textAlign = "left";
@@ -3883,7 +4052,7 @@ function renderReceiptToCanvas(inv) {
     ctx.textAlign = "right";
     ctx.fillStyle = "#92400e";
     ctx.font = `700 ${itemFont}`;
-    ctx.fillText(fmtMoney(fromLKR(inv.serviceChargeLKR, inv.currency), inv.currency), W - padX, y + 12);
+    ctx.fillText(fmtMoney(fromLKR(inv.serviceChargeLKR, inv.currency, invRates), inv.currency), W - padX, y + 12);
     y += 64;
   }
 
@@ -3909,7 +4078,8 @@ function renderReceiptToCanvas(inv) {
     ctx.fillStyle = "#64748b";
     ctx.font = `500 24px ${fontBase}`;
     ctx.textAlign = "right";
-    ctx.fillText(`LKR Equivalent: ${fmtMoney(inv.totalLKR)}`, W - padX, y);
+    const rateUsed = inv.currency === "USD" ? invRates.USD : invRates.EUR;
+    ctx.fillText(`LKR Equivalent: ${fmtMoney(inv.totalLKR)}  (Rate: 1 ${inv.currency} = Rs.${rateUsed})`, W - padX, y);
   }
 
   y += 40;
@@ -3997,7 +4167,8 @@ function buildWhatsAppBillURL(inv, customPhone = "") {
   if (phone.startsWith("0") && phone.length === 10) phone = "94" + phone.slice(1);
 
   const sec = getInvoiceSections(inv);
-  const fmtIt = (it) => `• ${it.name}${it.included ? ' (Included)' : ''}: ${fmtMoney(fromLKR(it.totalLKR, inv.currency), inv.currency)}`;
+  const invRates = getInvoiceRates(inv);
+  const fmtIt = (it) => `• ${it.name}${it.included ? ' (Included)' : ''}: ${fmtMoney(fromLKR(it.totalLKR, inv.currency, invRates), inv.currency)}`;
   const bodyLines = [];
   if (sec.hasMultipleTypes) {
     if (sec.roomItems.length > 0) {
@@ -4007,7 +4178,7 @@ function buildWhatsAppBillURL(inv, customPhone = "") {
     if (sec.foodItems.length > 0) {
       bodyLines.push(`*Food & Beverages:*`);
       sec.foodItems.forEach(it => bodyLines.push(fmtIt(it)));
-      bodyLines.push(`_Food Total: ${fmtMoney(fromLKR(sec.foodTotalLKR, inv.currency), inv.currency)}_`);
+      bodyLines.push(`_Food Total: ${fmtMoney(fromLKR(sec.foodTotalLKR, inv.currency, invRates), inv.currency)}_`);
     }
     if (sec.otherItems.length > 0) {
       bodyLines.push(`*Laundry & Other:*`);
@@ -4026,11 +4197,12 @@ function buildWhatsAppBillURL(inv, customPhone = "") {
     ...bodyLines,
     ...(inv.serviceChargeLKR > 0 ? [
       `-------------------------`,
-      `Subtotal: ${fmtMoney(fromLKR(inv.subtotalLKR !== undefined ? inv.subtotalLKR : Math.max(0, inv.totalLKR - inv.serviceChargeLKR), inv.currency), inv.currency)}`,
-      `• ${inv.serviceChargeLabel || 'Service Charge (10% on Food)'}: ${fmtMoney(fromLKR(inv.serviceChargeLKR, inv.currency), inv.currency)}`
+      `Subtotal: ${fmtMoney(fromLKR(inv.subtotalLKR !== undefined ? inv.subtotalLKR : Math.max(0, inv.totalLKR - inv.serviceChargeLKR), inv.currency, invRates), inv.currency)}`,
+      `• ${inv.serviceChargeLabel || 'Service Charge (10% on Food)'}: ${fmtMoney(fromLKR(inv.serviceChargeLKR, inv.currency, invRates), inv.currency)}`
     ] : []),
     `-------------------------`,
     `*TOTAL PAID: ${fmtMoney(inv.totalInCurrency, inv.currency)}* (${inv.paymentMethod})`,
+    ...(inv.currency !== "LKR" ? [`LKR Equivalent: ${fmtMoney(inv.totalLKR)} (1 ${inv.currency} = Rs.${inv.currency === "USD" ? invRates.USD : invRates.EUR})`] : []),
     ``,
     `Thank you for staying & dining at Sandy Edge Kalpitiya! 🌊`,
     `Kandakkuliya, Kudawa, Kalpitiya`
@@ -4082,9 +4254,10 @@ function showReceiptModal(invId) {
   const i = state.invoices.find(x => x.id === invId);
   if (!i) return;
   const sec = getInvoiceSections(i);
+  const invRates = getInvoiceRates(i);
   const renderRow = (it) => `<tr>
     <td class="py-1">${esc(it.name)} ${it.included ? '<span class="text-emerald-600 font-bold">(Included)</span>' : ''}</td>
-    <td class="py-1 text-right">${fmtMoney(fromLKR(it.totalLKR, i.currency), i.currency)}</td>
+    <td class="py-1 text-right">${fmtMoney(fromLKR(it.totalLKR, i.currency, invRates), i.currency)}</td>
   </tr>`;
 
   let tableBodyHTML = "";
@@ -4096,7 +4269,7 @@ function showReceiptModal(invId) {
     if (sec.foodItems.length > 0) {
       tableBodyHTML += `<tr class="bg-slate-50 border-t"><td colspan="2" class="py-1 px-1 text-[10px] font-extrabold uppercase tracking-wider text-teal-700">Food & Beverages</td></tr>`;
       tableBodyHTML += sec.foodItems.map(renderRow).join("");
-      tableBodyHTML += `<tr class="border-t border-dashed text-teal-800 font-bold"><td class="py-1">Food Total</td><td class="py-1 text-right">${fmtMoney(fromLKR(sec.foodTotalLKR, i.currency), i.currency)}</td></tr>`;
+      tableBodyHTML += `<tr class="border-t border-dashed text-teal-800 font-bold"><td class="py-1">Food Total</td><td class="py-1 text-right">${fmtMoney(fromLKR(sec.foodTotalLKR, i.currency, invRates), i.currency)}</td></tr>`;
     }
     if (sec.otherItems.length > 0) {
       tableBodyHTML += `<tr class="bg-slate-50 border-t"><td colspan="2" class="py-1 px-1 text-[10px] font-extrabold uppercase tracking-wider text-teal-700">Laundry & Other Services</td></tr>`;
@@ -4130,8 +4303,8 @@ function showReceiptModal(invId) {
       <tbody>
         ${tableBodyHTML}
         ${i.serviceChargeLKR > 0 ? `
-          <tr class="border-t-2 text-slate-600"><td class="py-1 font-semibold">Subtotal</td><td class="py-1 text-right font-semibold">${fmtMoney(fromLKR(i.subtotalLKR !== undefined ? i.subtotalLKR : Math.max(0, i.totalLKR - i.serviceChargeLKR), i.currency), i.currency)}</td></tr>
-          <tr class="font-bold text-amber-900 bg-amber-50/70"><td class="py-1 px-1">${esc(i.serviceChargeLabel || 'Service Charge (10% on Food)')}</td><td class="py-1 px-1 text-right">${fmtMoney(fromLKR(i.serviceChargeLKR, i.currency), i.currency)}</td></tr>
+          <tr class="border-t-2 text-slate-600"><td class="py-1 font-semibold">Subtotal</td><td class="py-1 text-right font-semibold">${fmtMoney(fromLKR(i.subtotalLKR !== undefined ? i.subtotalLKR : Math.max(0, i.totalLKR - i.serviceChargeLKR), i.currency, invRates), i.currency)}</td></tr>
+          <tr class="font-bold text-amber-900 bg-amber-50/70"><td class="py-1 px-1">${esc(i.serviceChargeLabel || 'Service Charge (10% on Food)')}</td><td class="py-1 px-1 text-right">${fmtMoney(fromLKR(i.serviceChargeLKR, i.currency, invRates), i.currency)}</td></tr>
         ` : ''}
       </tbody>
     </table>
@@ -4139,7 +4312,7 @@ function showReceiptModal(invId) {
       <span>TOTAL PAID (${i.currency})</span>
       <span>${fmtMoney(i.totalInCurrency, i.currency)}</span>
     </div>
-    ${i.currency !== "LKR" ? `<div class="text-right text-[11px] text-slate-500">LKR Equivalent: ${fmtMoney(i.totalLKR)}</div>` : ''}
+    ${i.currency !== "LKR" ? `<div class="text-right text-[11px] text-slate-500">LKR Equivalent: ${fmtMoney(i.totalLKR)} • Rate: 1 ${i.currency} = Rs.${i.currency === "USD" ? invRates.USD : invRates.EUR}</div>` : ''}
     <p class="text-center text-[11px] text-slate-500 mt-4 pt-2 border-t">Thank you for staying & dining at Sandy Edge Kalpitiya! 🌊</p>
   `;
 
@@ -4414,6 +4587,8 @@ function saveEditedInvoice(invId) {
   inv.subtotalLKR = subtotalLKR;
   inv.serviceChargeLKR = serviceChargeLKR;
   inv.serviceChargeLabel = scOn ? (scScope === "all" ? `Service Charge (${scPct}% - Room & Food)` : `Service Charge (${scPct}% on Food)`) : "";
+  inv.rateUSD = Number(state.rates?.USD) || 300;
+  inv.rateEUR = Number(state.rates?.EUR) || 325;
   inv.totalLKR = totalLKR;
   inv.totalInCurrency = fromLKR(totalLKR, curr);
 
@@ -6201,15 +6376,137 @@ async function shareZReportImage(savedId = null) {
 }
 
 // ==================== SETTINGS MODALS ====================
+function toggleRatesAutoUI() {
+  const autoOn = !!document.getElementById("rt-auto")?.checked;
+  const liveWrap = document.getElementById("rt-adj-wrap");
+  const manualWrap = document.getElementById("rt-manual-wrap");
+  if (liveWrap) liveWrap.classList.toggle("hidden", !autoOn);
+  if (manualWrap) manualWrap.classList.toggle("hidden", autoOn);
+}
+
+function runQuickFxCalc(source) {
+  const usdRate = Number(state.rates.USD) || 300;
+  const eurRate = Number(state.rates.EUR) || 325;
+  const lkrEl = document.getElementById("fx-calc-lkr");
+  const usdEl = document.getElementById("fx-calc-usd");
+  const eurEl = document.getElementById("fx-calc-eur");
+  if (!lkrEl || !usdEl || !eurEl) return;
+
+  if (source === "LKR") {
+    const lkr = Number(lkrEl.value) || 0;
+    usdEl.value = lkr > 0 ? (lkr / usdRate).toFixed(2) : "";
+    eurEl.value = lkr > 0 ? (lkr / eurRate).toFixed(2) : "";
+  } else if (source === "USD") {
+    const usd = Number(usdEl.value) || 0;
+    const lkr = Math.round(usd * usdRate);
+    lkrEl.value = usd > 0 ? lkr : "";
+    eurEl.value = usd > 0 ? (lkr / eurRate).toFixed(2) : "";
+  } else if (source === "EUR") {
+    const eur = Number(eurEl.value) || 0;
+    const lkr = Math.round(eur * eurRate);
+    lkrEl.value = eur > 0 ? lkr : "";
+    usdEl.value = eur > 0 ? (lkr / usdRate).toFixed(2) : "";
+  }
+}
+
 function openRatesModal() {
+  const rm = state.rateMeta || { autoUpdate: true, liveUSD: 0, liveEUR: 0, adjUSD: 0, adjEUR: 0, updatedAt: "", source: "" };
+  const autoOn = rm.autoUpdate !== false;
   openModal(`
-    <h3 class="font-bold text-lg mb-3">💱 Exchange Rates (to LKR)</h3>
-    <form onsubmit="saveRates(event)" class="space-y-3 text-sm">
-      <div><label class="text-xs font-bold text-slate-500">1 USD = LKR</label><input type="number" step="0.1" name="usd" value="${state.rates.USD}" required class="w-full border rounded-xl p-2" /></div>
-      <div><label class="text-xs font-bold text-slate-500">1 EUR = LKR</label><input type="number" step="0.1" name="eur" value="${state.rates.EUR}" required class="w-full border rounded-xl p-2" /></div>
-      <div class="flex justify-end gap-2">
+    <div class="flex justify-between items-center mb-3">
+      <div>
+        <h3 class="font-bold text-lg">💱 Live Exchange Rates (USD / EUR ↔ LKR)</h3>
+        <p class="text-[11px] text-slate-500">Auto-updates daily live dollar rate so every active stay & bill stays accurate.</p>
+      </div>
+      <button onclick="closeModal()" class="text-slate-400 font-bold text-lg">✕</button>
+    </div>
+
+    <!-- Current Effective Live Rates Banner -->
+    <div class="bg-slate-900 text-white rounded-2xl p-3.5 mb-3 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">${autoOn ? '🟢 Live Auto-Sync Active' : '⚙️ Manual Fixed Rate Mode'}</span>
+        <button type="button" onclick="fetchLiveExchangeRates(true, true)" class="bg-teal-600 hover:bg-teal-500 text-white px-3 py-1 rounded-lg text-xs font-extrabold">↻ Refresh Live Rate</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-center">
+        <div class="bg-slate-800 rounded-xl p-2">
+          <div class="text-[10px] text-slate-400 font-bold">1 USD (Applied Rate)</div>
+          <div class="text-lg font-black text-emerald-400">Rs. ${Number(state.rates.USD).toFixed(2)}</div>
+          ${rm.liveUSD > 0 && rm.adjUSD !== 0 ? `<div class="text-[10px] text-slate-400">Market: ${rm.liveUSD} (${rm.adjUSD > 0 ? '+' : ''}${rm.adjUSD})</div>` : ''}
+        </div>
+        <div class="bg-slate-800 rounded-xl p-2">
+          <div class="text-[10px] text-slate-400 font-bold">1 EUR (Applied Rate)</div>
+          <div class="text-lg font-black text-amber-300">Rs. ${Number(state.rates.EUR).toFixed(2)}</div>
+          ${rm.liveEUR > 0 && rm.adjEUR !== 0 ? `<div class="text-[10px] text-slate-400">Market: ${rm.liveEUR} (${rm.adjEUR > 0 ? '+' : ''}${rm.adjEUR})</div>` : ''}
+        </div>
+      </div>
+      <div class="text-[10px] text-slate-400 flex justify-between">
+        <span>${rm.updatedAt ? `Last live check: ${esc(rm.updatedAt)}` : 'Not checked online yet — tap Refresh'}</span>
+        <span>${rm.source ? esc(rm.source) : ''}</span>
+      </div>
+      ${lastRateFetchError ? `<div class="text-[10px] text-rose-300">⚠️ ${esc(lastRateFetchError)}</div>` : ''}
+    </div>
+
+    <!-- Quick Instant LKR <-> USD / EUR Calculator -->
+    <div class="bg-teal-50/70 border border-teal-200 rounded-2xl p-3 mb-3 space-y-2">
+      <div class="text-xs font-extrabold text-teal-900">🧮 Quick Live Converter (LKR ↔ USD / EUR)</div>
+      <div class="grid grid-cols-3 gap-2 text-xs">
+        <div>
+          <label class="text-[10px] font-bold text-slate-500">LKR (Rs.)</label>
+          <input id="fx-calc-lkr" type="number" step="1" oninput="runQuickFxCalc('LKR')" placeholder="10000" class="w-full border rounded-xl p-2 bg-white font-bold mt-0.5" />
+        </div>
+        <div>
+          <label class="text-[10px] font-bold text-slate-500">USD ($)</label>
+          <input id="fx-calc-usd" type="number" step="0.01" oninput="runQuickFxCalc('USD')" placeholder="33.33" class="w-full border rounded-xl p-2 bg-white font-bold mt-0.5" />
+        </div>
+        <div>
+          <label class="text-[10px] font-bold text-slate-500">EUR (€)</label>
+          <input id="fx-calc-eur" type="number" step="0.01" oninput="runQuickFxCalc('EUR')" placeholder="30.77" class="w-full border rounded-xl p-2 bg-white font-bold mt-0.5" />
+        </div>
+      </div>
+    </div>
+
+    <form onsubmit="saveRates(event)" class="space-y-3 text-xs">
+      <label class="flex items-center justify-between gap-2 bg-slate-50 border rounded-xl p-2.5 cursor-pointer">
+        <div>
+          <div class="font-bold text-slate-800">Auto-Check Live Daily Dollar Rate</div>
+          <div class="text-[10px] text-slate-500">Automatically fetches today's live USD & EUR rate every day & recalculates active bills.</div>
+        </div>
+        <input type="checkbox" id="rt-auto" name="autoUpdate" ${autoOn ? 'checked' : ''} onchange="toggleRatesAutoUI()" class="accent-teal-600 w-5 h-5 shrink-0" />
+      </label>
+
+      <div id="rt-adj-wrap" class="${autoOn ? '' : 'hidden'} bg-amber-50/70 border border-amber-200 rounded-xl p-2.5 space-y-2">
+        <div class="font-bold text-amber-950">🛡️ Optional Rate Safety Adjustment (LKR)</div>
+        <p class="text-[10px] text-amber-900">Keep <strong>0</strong> to use the exact live market rate. Enter e.g. <strong>+3</strong> or <strong>-3</strong> if you want to adjust for bank spread.</p>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[10px] font-bold text-slate-600">USD Adjustment (LKR)</label>
+            <input type="number" step="0.1" name="adjUSD" value="${rm.adjUSD || 0}" class="w-full border rounded-xl p-2 bg-white font-bold mt-0.5" />
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-600">EUR Adjustment (LKR)</label>
+            <input type="number" step="0.1" name="adjEUR" value="${rm.adjEUR || 0}" class="w-full border rounded-xl p-2 bg-white font-bold mt-0.5" />
+          </div>
+        </div>
+      </div>
+
+      <div id="rt-manual-wrap" class="${autoOn ? 'hidden' : ''} grid grid-cols-2 gap-2">
+        <div>
+          <label class="font-bold text-slate-600">Manual 1 USD = LKR</label>
+          <input type="number" step="0.01" name="usd" value="${state.rates.USD}" class="w-full border rounded-xl p-2 font-bold mt-0.5" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-600">Manual 1 EUR = LKR</label>
+          <input type="number" step="0.01" name="eur" value="${state.rates.EUR}" class="w-full border rounded-xl p-2 font-bold mt-0.5" />
+        </div>
+      </div>
+
+      <div class="text-[10px] text-slate-500">
+        ✅ Past paid invoices stay locked at the exchange rate used on their payment date.
+      </div>
+
+      <div class="flex justify-end gap-2 pt-1">
         <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 font-bold">Close</button>
-        <button type="submit" class="px-4 py-2 rounded-xl bg-teal-600 text-white font-bold">Update Rates</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold">✅ Save Settings</button>
       </div>
     </form>
   `);
@@ -6218,11 +6515,33 @@ function openRatesModal() {
 function saveRates(e) {
   e.preventDefault();
   const fd = new FormData(e.target);
-  state.rates.USD = Number(fd.get("usd")) || 300;
-  state.rates.EUR = Number(fd.get("eur")) || 325;
-  closeModal();
-  saveState();
-  toast("✅ Exchange Rates Updated!");
+  const autoOn = fd.get("autoUpdate") === "on";
+  if (!state.rateMeta) state.rateMeta = { autoUpdate: true, liveUSD: 0, liveEUR: 0, adjUSD: 0, adjEUR: 0, updatedAt: "", updatedTs: 0, source: "" };
+  state.rateMeta.autoUpdate = autoOn;
+
+  if (autoOn) {
+    const adjUSD = Number(fd.get("adjUSD")) || 0;
+    const adjEUR = Number(fd.get("adjEUR")) || 0;
+    state.rateMeta.adjUSD = adjUSD;
+    state.rateMeta.adjEUR = adjEUR;
+    if (state.rateMeta.liveUSD > 0) {
+      state.rates.USD = Math.max(1, +(state.rateMeta.liveUSD + adjUSD).toFixed(2));
+      state.rates.EUR = Math.max(1, +(state.rateMeta.liveEUR + adjEUR).toFixed(2));
+      closeModal();
+      saveState();
+      toast(`✅ Live Auto-Rate Saved ($1 = Rs. ${state.rates.USD})`);
+    } else {
+      closeModal();
+      saveState();
+      fetchLiveExchangeRates(true, false);
+    }
+  } else {
+    state.rates.USD = Math.max(1, Number(fd.get("usd")) || 300);
+    state.rates.EUR = Math.max(1, Number(fd.get("eur")) || 325);
+    closeModal();
+    saveState();
+    toast(`✅ Manual Rates Saved ($1 = Rs. ${state.rates.USD})`);
+  }
 }
 
 function openSyncModal() {
@@ -6260,7 +6579,11 @@ function saveSyncConfig(e) {
 
 // ==================== INIT ====================
 renderAll();
-syncFromCloud(false);
+syncFromCloud(false).finally(() => {
+  if (shouldAutoFetchRates()) {
+    fetchLiveExchangeRates(false, false);
+  }
+});
 </script>
 </body>
 </html>
