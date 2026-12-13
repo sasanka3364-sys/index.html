@@ -655,6 +655,28 @@
 <script>
 // ==================== CONFIG & CLEAN DEFAULT DATA ====================
 const TOTAL_CABANAS = 12;
+const CABANA_CATALOG = {
+  1: { name: "Cabana Large 1", type: "Large" },
+  2: { name: "Cabana Large 2", type: "Large" },
+  3: { name: "Cabana Large 3", type: "Large" },
+  4: { name: "Cabana Large 4", type: "Large" },
+  5: { name: "Cabana Family 5", type: "Family" },
+  6: { name: "Cabana Family 6", type: "Family" },
+  7: { name: "Cabana Small 101", type: "Small" },
+  8: { name: "Cabana Small 102", type: "Small" },
+  9: { name: "Cabana Small 103", type: "Small" },
+  10: { name: "Cabana Small 104", type: "Small" },
+  11: { name: "Cabana Small 105", type: "Small" },
+  12: { name: "Cabana Small 106", type: "Small" }
+};
+function getCabanaName(id) {
+  const n = Number(id);
+  return CABANA_CATALOG[n]?.name || `Cabana ${String(n).padStart(2, "0")}`;
+}
+function getCabanaType(id) {
+  const n = Number(id);
+  return CABANA_CATALOG[n]?.type || "Standard";
+}
 const DEFAULT_SB_URL = "https://jhixctjidfdvbpgawdos.supabase.co";
 const DEFAULT_SB_KEY = "sb_publishable_X9DqXGrvLAh21A66pQN9Bw_HuuL0qkK";
 const PUBLIC_APP_URL = "https://sasanka3364-sys.github.io/index.html/";
@@ -684,7 +706,8 @@ function createCleanState() {
   for (let i = 1; i <= TOTAL_CABANAS; i++) {
     cabanas.push({
       id: i,
-      name: `Cabana ${String(i).padStart(2, "0")}`,
+      name: getCabanaName(i),
+      roomType: getCabanaType(i),
       status: "available", // available | occupied | cleaning | repair
       guest: null,
       folio: [],
@@ -741,7 +764,8 @@ function normalizeState(raw) {
       if (existing) {
         normalizedCabanas.push({
           id: i,
-          name: `Cabana ${String(i).padStart(2, "0")}`,
+          name: getCabanaName(i),
+          roomType: getCabanaType(i),
           status: existing.status || "available",
           guest: existing.guest || null,
           folio: Array.isArray(existing.folio) ? existing.folio : [],
@@ -780,7 +804,7 @@ function normalizeState(raw) {
     linen: Array.isArray(raw.linen) ? raw.linen : [],
     laundryLogs: Array.isArray(raw.laundryLogs) ? raw.laundryLogs : [],
     expenses: Array.isArray(raw.expenses) ? raw.expenses : [],
-    guestLaundry: Array.isArray(raw.guestLaundry) ? raw.guestLaundry : [],
+    guestLaundry: Array.isArray(raw.guestLaundry) ? raw.guestLaundry.map(gl => (!gl.billed && gl.cabanaId ? { ...gl, cabanaName: getCabanaName(gl.cabanaId) } : gl)) : [],
     zSeq: Number(raw.zSeq) || 101,
     zReports: Array.isArray(raw.zReports) ? raw.zReports : []
   };
@@ -1219,12 +1243,13 @@ async function syncFromCloud(showToast = false, silentCheck = false) {
     if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
       const remoteTs = rows[0].updated_at;
       if (!silentCheck || !lastCloudUpdatedAt || remoteTs !== lastCloudUpdatedAt) {
-        const hadOldCount = Array.isArray(rows[0].data.cabanas) && rows[0].data.cabanas.length !== TOTAL_CABANAS;
+        const rawCabs = Array.isArray(rows[0].data.cabanas) ? rows[0].data.cabanas : [];
+        const needsCabanaMigration = rawCabs.length !== TOTAL_CABANAS || rawCabs.some((c, idx) => c.name !== getCabanaName(Number(c.id) || (idx + 1)));
         state = normalizeState(rows[0].data);
         lastCloudUpdatedAt = remoteTs;
         localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
         renderAll();
-        if (hadOldCount) pushToCloud(false); // Update cloud from 20 -> 12 automatically
+        if (needsCabanaMigration) pushToCloud(false); // Sync updated room labels to cloud automatically
       }
       lastSyncError = "";
       setSyncStatus("ok", "Cloud Synced");
@@ -1562,7 +1587,7 @@ function renderDashboard() {
     ? `<p class="text-slate-400">No upcoming reservations. Tap <strong>+ Advance Booking</strong> to add one.</p>`
     : upcoming.map(b => `<div onclick="switchTab('bookings')" class="cursor-pointer flex justify-between items-center bg-indigo-50 border border-indigo-200 px-3 py-2 rounded-xl hover:bg-indigo-100">
         <div>
-          <span class="font-bold text-indigo-900">Cabana ${String(b.cabanaId).padStart(2, "0")}</span> — <span>${esc(b.guestName)}</span>
+          <span class="font-bold text-indigo-900">${esc(getCabanaName(b.cabanaId))}</span> — <span>${esc(b.guestName)}</span>
           <div class="text-[11px] text-slate-600">${esc(b.checkIn)} → ${esc(b.checkOut)} (${b.nights}N • ${b.mealPlan})</div>
         </div>
         <span class="text-xs font-bold text-indigo-700">View →</span>
@@ -1620,9 +1645,9 @@ function renderCabanas() {
     const badgeLabel = c.status === "repair" ? "🔧 REPAIR" : c.status;
 
     return `<button onclick="openCabanaModal(${c.id})" class="p-3.5 rounded-2xl border text-left shadow-sm transition ${cls}">
-      <div class="flex justify-between items-center gap-1">
-        <span class="font-bold text-sm">${c.name}</span>
-        <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${badgeCls}">${badgeLabel}</span>
+      <div class="flex justify-between items-start gap-1.5">
+        <span class="font-bold text-xs sm:text-sm leading-tight">${esc(c.name)}</span>
+        <span class="text-[9px] sm:text-[10px] uppercase font-bold px-2 py-0.5 rounded-full shrink-0 ${badgeCls}">${badgeLabel}</span>
       </div>
       ${c.status === "occupied" ? `
         <div class="mt-2 font-semibold text-xs truncate">${esc(c.guest.name)}</div>
@@ -2493,7 +2518,7 @@ function openMultiCheckInModal() {
     <form onsubmit="submitMultiCheckIn(event)" class="space-y-3 text-sm">
       <div>
         <label class="text-xs font-bold text-slate-600 block mb-1.5">Select Available Cabanas *</label>
-        <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-36 overflow-y-auto p-1">
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-44 overflow-y-auto p-1">
           ${availCabs.map(c => `
             <label class="flex items-center gap-1.5 border rounded-xl px-2.5 py-2 text-xs font-bold bg-slate-50 cursor-pointer hover:border-teal-500">
               <input type="checkbox" name="cabanaIds" value="${c.id}" class="accent-teal-600 w-4 h-4" />
@@ -2997,7 +3022,7 @@ function openBookingDetailModal(bkId) {
   if (!b) return;
   openModal(`
     <div class="flex justify-between items-center mb-3">
-      <h3 class="font-bold text-lg text-indigo-900">📅 Cabana ${String(b.cabanaId).padStart(2, "0")} — Reserved</h3>
+      <h3 class="font-bold text-lg text-indigo-900">📅 ${esc(getCabanaName(b.cabanaId))} — Reserved</h3>
       <button onclick="closeModal()" class="text-slate-400 font-bold text-lg">✕</button>
     </div>
     <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-xs space-y-1.5 mb-4">
@@ -3115,10 +3140,10 @@ function renderBookings() {
       dayInfos.push({ d, dt, dow, dayName: BK_DAY_SHORT[dow], isWeekend: dow === 0 || dow === 6, isToday: dt === today });
     }
 
-    let calHTML = `<table class="w-full text-[11px] border-separate border-spacing-0" style="min-width:${110 + numDays * 46}px">
+    let calHTML = `<table class="w-full text-[11px] border-separate border-spacing-0" style="min-width:${142 + numDays * 46}px">
       <thead>
         <tr>
-          <th class="p-2.5 text-left font-extrabold text-slate-800 sticky left-0 bg-slate-100 z-20 border-b border-r-2 border-slate-300 w-[106px] min-w-[106px]">Cabana</th>
+          <th class="p-2.5 text-left font-extrabold text-slate-800 sticky left-0 bg-slate-100 z-20 border-b border-r-2 border-slate-300 w-[138px] min-w-[138px]">Cabana</th>
           ${dayInfos.map(di => `
             <th class="py-1.5 px-1 text-center border-b border-l border-slate-200 w-[46px] min-w-[46px] ${di.isToday ? 'bg-amber-100 text-amber-950' : di.isWeekend ? 'bg-slate-100 text-slate-700' : 'bg-slate-50 text-slate-500'}">
               <div class="text-[9px] uppercase font-bold leading-none opacity-75">${di.dayName}</div>
@@ -3131,7 +3156,7 @@ function renderBookings() {
 
     state.cabanas.forEach(c => {
       calHTML += `<tr>
-        <td class="p-2 font-bold text-slate-900 sticky left-0 bg-white z-10 border-b border-r-2 border-slate-200 whitespace-nowrap w-[106px] min-w-[106px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)]">${c.name}</td>`;
+        <td class="p-2 font-bold text-slate-900 sticky left-0 bg-white z-10 border-b border-r-2 border-slate-200 whitespace-nowrap w-[138px] min-w-[138px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)]">${c.name}</td>`;
       dayInfos.forEach(di => {
         const st = getCabanaDateStatus(c, di.dt);
         let cellClass = di.isWeekend ? "bg-emerald-50 text-emerald-700" : "bg-emerald-50/60 text-emerald-700";
@@ -3182,7 +3207,7 @@ function renderBookings() {
                 <div class="bg-emerald-50 rounded-lg py-1 px-1"><div class="text-emerald-700 font-semibold">Free Nts</div><div class="font-black text-xs text-emerald-900">${freeNights}</div></div>
               </div>
 
-              <div class="grid grid-cols-12 gap-0.5" title="Cabana 01 to 12 occupancy indicator">
+              <div class="grid grid-cols-12 gap-0.5" title="All 12 Cabanas occupancy indicator">
                 ${state.cabanas.map(c => {
                   const cb = ms.perCabanaBusy[c.id] || 0;
                   const ratio = cb / ms.numDays;
@@ -3207,7 +3232,7 @@ function renderBookings() {
     let mHTML = `<table class="w-full text-[11px] border-separate border-spacing-0 min-w-[760px]">
       <thead>
         <tr>
-          <th class="p-2.5 text-left font-extrabold text-slate-800 sticky left-0 bg-slate-100 z-20 border-b border-r-2 border-slate-300 w-[106px] min-w-[106px]">Cabana</th>
+          <th class="p-2.5 text-left font-extrabold text-slate-800 sticky left-0 bg-slate-100 z-20 border-b border-r-2 border-slate-300 w-[138px] min-w-[138px]">Cabana</th>
           ${BK_MONTH_SHORT.map((mn, mIdx) => `<th onclick="jumpToBookingMonth(${year}, ${mIdx})" class="p-2 text-center font-bold border-b border-l border-slate-200 cursor-pointer hover:bg-indigo-50 ${mIdx===monthIdx?'bg-amber-100 text-amber-950':'bg-slate-50 text-slate-600'}">${mn}</th>`).join("")}
           <th class="p-2 text-center font-extrabold bg-slate-900 text-amber-400 border-b border-l border-slate-700">${year} %</th>
         </tr>
@@ -3216,7 +3241,7 @@ function renderBookings() {
 
     state.cabanas.forEach(c => {
       let cabYearTotal = 0;
-      mHTML += `<tr><td class="p-2 font-bold text-slate-900 sticky left-0 bg-white z-10 border-b border-r-2 border-slate-200 whitespace-nowrap w-[106px] min-w-[106px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)]">${c.name}</td>`;
+      mHTML += `<tr><td class="p-2 font-bold text-slate-900 sticky left-0 bg-white z-10 border-b border-r-2 border-slate-200 whitespace-nowrap w-[138px] min-w-[138px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)]">${c.name}</td>`;
       yearMonths.forEach((ms, mIdx) => {
         const busy = ms.perCabanaBusy[c.id] || 0;
         cabYearTotal += busy;
@@ -3256,7 +3281,7 @@ function renderBookings() {
     ? `<tr><td colspan="6" class="p-6 text-center text-slate-400">No advance bookings in this view. Tap <strong>+ New Advance Booking</strong> or tap any cell in the calendar above.</td></tr>`
     : list.map(b => {
         return `<tr class="hover:bg-slate-50">
-          <td class="p-3 font-bold text-indigo-700">Cabana ${String(b.cabanaId).padStart(2, "0")}</td>
+          <td class="p-3 font-bold text-indigo-700 whitespace-nowrap">${esc(getCabanaName(b.cabanaId))}</td>
           <td class="p-3"><div class="font-bold">${esc(b.guestName)}</div><div class="text-xs text-slate-500">${esc(b.phone || '')} ${b.country ? '• ' + esc(b.country) : ''}</div></td>
           <td class="p-3 text-xs font-semibold">${esc(b.checkIn)} → ${esc(b.checkOut)}<div class="text-slate-400">${b.nights} Nights</div></td>
           <td class="p-3 text-xs">${esc(b.partyType)} (${b.pax} pax) • <strong>${esc(b.mealPlan)}</strong></td>
@@ -3305,7 +3330,7 @@ function printBookingCalendar() {
         <tbody>
           ${rows.length === 0 ? `<tr><td colspan="5" class="p-3 text-center text-slate-400">No advance bookings recorded for ${year}.</td></tr>` :
             rows.map(b => `<tr class="border-b">
-              <td class="p-1.5 font-bold">Cabana ${String(b.cabanaId).padStart(2, "0")}</td>
+              <td class="p-1.5 font-bold whitespace-nowrap">${esc(getCabanaName(b.cabanaId))}</td>
               <td class="p-1.5">${esc(b.guestName)} ${b.phone ? `(${esc(b.phone)})` : ""}</td>
               <td class="p-1.5">${esc(b.checkIn)} → ${esc(b.checkOut)} (${b.nights}N)</td>
               <td class="p-1.5">${esc(b.mealPlan)} • ${b.pax} pax</td>
@@ -3331,7 +3356,7 @@ function openNewBookingModal(prefCabId = 1, prefDate = "") {
       <div class="grid grid-cols-2 gap-2">
         <div class="col-span-2">
           <label class="text-xs font-bold text-slate-500 block mb-1">Select Cabana(s) — Tick 1 or more rooms for the same customer</label>
-          <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-32 overflow-y-auto p-1 border rounded-xl bg-slate-50">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto p-1 border rounded-xl bg-slate-50">
             ${state.cabanas.map(c => `
               <label class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-white border text-xs font-bold cursor-pointer hover:border-indigo-400">
                 <input type="checkbox" name="cabanaIds" value="${c.id}" ${c.id===prefCabId?'checked':''} class="accent-indigo-600 w-3.5 h-3.5" />
@@ -3416,7 +3441,7 @@ function submitAdvanceBooking(e) {
     }
     const conflict = state.bookings.find(b => b.status === "confirmed" && b.cabanaId === cabanaId && isRangeOverlap(checkIn, checkOut, b.checkIn, b.checkOut));
     if (conflict) {
-      return toast(`⚠️ Cabana ${String(cabanaId).padStart(2, "0")} already reserved by ${conflict.guestName} (${conflict.checkIn} to ${conflict.checkOut})!`);
+      return toast(`⚠️ ${getCabanaName(cabanaId)} already reserved by ${conflict.guestName} (${conflict.checkIn} to ${conflict.checkOut})!`);
     }
   }
 
@@ -3447,7 +3472,7 @@ function submitAdvanceBooking(e) {
   });
 
   if (advancePaidLKR > 0) {
-    const cabListLabel = cabanaIds.map(id => `Cabana ${String(id).padStart(2, "0")}`).join(", ");
+    const cabListLabel = cabanaIds.map(id => getCabanaName(id)).join(", ");
     createInvoice({
       customerName: guestName,
       customerPhone: fd.get("phone").trim(),
@@ -4696,7 +4721,7 @@ function openStockMoveModal(id, type) {
     </div>
     <form onsubmit="submitStockMove(event, '${id}', '${type}')" class="space-y-3 text-sm">
       <input required type="number" step="0.1" min="0.1" name="qty" placeholder="Quantity (${esc(item.unit)})" class="w-full border rounded-xl p-2" />
-      <input name="note" placeholder="Note (e.g. Cabana 04 / Kitchen Dinner / Supplier)" class="w-full border rounded-xl p-2" />
+      <input name="note" placeholder="Note (e.g. Cabana Large 4 / Kitchen Dinner / Supplier)" class="w-full border rounded-xl p-2" />
       ${type === 'IN' ? `<input type="number" name="costLKR" placeholder="Purchase Cost in LKR (Optional - auto adds to Expenses)" class="w-full border rounded-xl p-2" />` : ''}
       <div class="flex justify-end gap-2">
         <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 font-bold">Cancel</button>
