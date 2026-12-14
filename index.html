@@ -1649,11 +1649,17 @@ function renderCabanas() {
         <span class="font-bold text-xs sm:text-sm leading-tight">${esc(c.name)}</span>
         <span class="text-[9px] sm:text-[10px] uppercase font-bold px-2 py-0.5 rounded-full shrink-0 ${badgeCls}">${badgeLabel}</span>
       </div>
-      ${c.status === "occupied" ? `
+      ${c.status === "occupied" ? (() => {
+        const grpList = getLinkedGroupCabanas(c);
+        return `
         <div class="mt-2 font-semibold text-xs truncate">${esc(c.guest.name)}</div>
         <div class="text-[10px] opacity-90">${esc(c.guest.partyType)} (${c.guest.pax}) • ${esc(c.guest.mealPlan)}</div>
-        <div class="text-[10px] opacity-80 mt-0.5">${esc(c.guest.billingPref)}</div>
-      ` : c.status === "repair" ? `
+        <div class="text-[10px] opacity-85 mt-0.5 flex items-center justify-between gap-1">
+          <span class="truncate">${esc(c.guest.billingPref)}</span>
+          ${grpList.length > 1 ? `<span class="bg-amber-400 text-slate-950 px-1.5 py-0.5 rounded-full text-[9px] font-black shrink-0">🔗 ${grpList.length} Rooms</span>` : ''}
+        </div>
+      `;
+      })() : c.status === "repair" ? `
         <div class="mt-2 font-semibold text-xs truncate text-orange-900">${esc(c.repairNote || 'Under Maintenance')}</div>
         <div class="text-[10px] text-orange-700 mt-0.5">Since ${esc(c.repairStart || todayISO())} • Tap when fixed</div>
       ` : `<div class="mt-3 text-xs opacity-70">${c.status === "cleaning" ? "Tap when clean / repair" : "Tap to Check-In / Repair"}</div>`}
@@ -1901,11 +1907,22 @@ function openCabanaModal(id) {
   const g = c.guest;
   const calc = computeCabanaSummary(c);
   const { roomTotalLKR, foodFolioLKR, laundryFolioLKR, subtotalBeforeScLKR, checkoutScLKR, checkoutScLabel, advLKR, grandLKR, scEnabled, scPct, scScope } = calc;
+  const nightsNum = Math.max(1, Number(g.nights) || 1);
+  const rateNum = Number(g.rate) || 0;
+  const roomOrigTotal = +(rateNum * nightsNum).toFixed(2);
+  const perNightLKR = toLKR(rateNum, g.currency || "LKR");
+  const secondaryCurr = g.currency && g.currency !== "LKR" ? g.currency : "USD";
+
+  const allOccupied = state.cabanas.filter(x => x.status === "occupied" && x.guest);
+  const linkedGroup = getLinkedGroupCabanas(c);
+  const groupTotalLKR = linkedGroup.length > 1
+    ? linkedGroup.reduce((s, rc) => s + getCabanaNetDueLKR(rc), 0)
+    : grandLKR;
 
   openModal(`
     <div class="flex justify-between items-start mb-3">
       <div>
-        <h3 class="font-bold text-lg">${c.name} — ${esc(g.name)}</h3>
+        <h3 class="font-bold text-lg">${esc(c.name)} — ${esc(g.name)}</h3>
         <p class="text-xs text-slate-500">${esc(g.country || '')} • ${esc(g.passport || '')} • ${esc(g.phone || '')}</p>
         <div class="flex flex-wrap gap-1.5 mt-1.5">
           <span class="text-[11px] bg-teal-100 text-teal-800 px-2 py-0.5 rounded-full font-bold">${esc(g.partyType)} (${g.pax} pax)</span>
@@ -1916,9 +1933,23 @@ function openCabanaModal(id) {
       <button onclick="closeModal()" class="text-slate-400 font-bold text-lg">✕</button>
     </div>
 
+    ${linkedGroup.length > 1 ? `
+    <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 text-xs mb-3 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-extrabold text-indigo-900">🔗 Combined Customer Group (${linkedGroup.length} Rooms)</span>
+        <span class="font-black text-indigo-900">${fmtMoney(groupTotalLKR)}</span>
+      </div>
+      <div class="flex flex-wrap gap-1">
+        ${linkedGroup.map(rc => `<button type="button" onclick="openCabanaModal(${rc.id})" class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${rc.id === c.id ? 'bg-indigo-600 text-white' : 'bg-white border border-indigo-200 text-indigo-800 hover:bg-indigo-100'}">${esc(rc.name)}</button>`).join("")}
+      </div>
+    </div>` : ''}
+
     <div class="bg-slate-50 rounded-xl p-3 text-xs space-y-1.5 mb-3 border">
-      <div class="flex justify-between items-center font-bold gap-2">
-        <span>Room Stay (${g.nights} nights × ${fmtMoney(g.rate, g.currency)})</span>
+      <div class="flex justify-between items-start font-bold gap-2">
+        <div class="min-w-0">
+          <div>Room Stay (${nightsNum}N × ${fmtMoney(rateNum, g.currency)}${g.currency !== 'LKR' ? ` = <span class="text-teal-700">${fmtMoney(roomOrigTotal, g.currency)}</span>` : ''})</div>
+          ${g.currency !== 'LKR' ? `<div class="text-[10px] font-medium text-slate-500">1 night = ${fmtMoney(rateNum, g.currency)} (≈ ${fmtMoney(perNightLKR)}) • ${nightsNum} nights = ${fmtMoney(roomOrigTotal, g.currency)}</div>` : ''}
+        </div>
         <span class="flex items-center gap-1.5 shrink-0">
           <span>${fmtMoney(roomTotalLKR)}</span>
           <button onclick="openEditCabanaStayModal(${c.id})" class="bg-amber-100 hover:bg-amber-200 text-amber-900 px-2 py-0.5 rounded-lg text-[10px] font-bold" title="Edit Room Rate / Nights / Guest">✏️ Edit</button>
@@ -1958,7 +1989,7 @@ function openCabanaModal(id) {
       </div>` : ''}
       <div class="flex justify-between border-t-2 pt-2 text-sm font-black text-slate-900">
         <span>Balance Due (Checkout)</span>
-        <span>${fmtMoney(grandLKR)} / ${fmtMoney(fromLKR(grandLKR, "USD"), "USD")}</span>
+        <span id="co-balance-display">${fmtMoney(grandLKR)} / ${fmtMoney(fromLKR(grandLKR, secondaryCurr), secondaryCurr)}</span>
       </div>
       <div class="pt-1.5 border-t flex justify-end">
         <button onclick="openAddCustomFolioModal(${c.id})" class="text-[11px] bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 px-2.5 py-1 rounded-lg font-bold">+ Add Custom Charge / Discount</button>
@@ -1992,11 +2023,10 @@ function openCabanaModal(id) {
     <div class="grid grid-cols-2 gap-2 text-xs mb-4">
       <div>
         <label class="font-bold text-slate-500">Checkout Currency</label>
-        <select id="co-curr" class="w-full border rounded-xl p-2 font-bold">
-          <option value="${g.currency}">${g.currency}</option>
-          <option value="LKR">LKR (Rs.)</option>
-          <option value="USD">USD ($)</option>
-          <option value="EUR">EUR (€)</option>
+        <select id="co-curr" onchange="updateCabanaBalancePreview(${c.id})" class="w-full border rounded-xl p-2 font-bold">
+          <option value="LKR" ${g.currency==='LKR'?'selected':''}>LKR (Rs.)</option>
+          <option value="USD" ${g.currency==='USD'?'selected':''}>USD ($)</option>
+          <option value="EUR" ${g.currency==='EUR'?'selected':''}>EUR (€)</option>
         </select>
       </div>
       <div>
@@ -2016,17 +2046,38 @@ function openCabanaModal(id) {
       </div>
       <button onclick="checkoutCabana(${c.id})" class="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold">✅ Checkout This Room</button>
     </div>
-    ${state.cabanas.filter(x => x.status === "occupied").length >= 2 ? `
-    <div class="mt-2.5">
-      <button onclick="openGroupCheckoutModal(${c.id})" class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs font-extrabold shadow-sm">
-        🧾 Combine with Other Rooms (One Single Bill)
-      </button>
-    </div>` : ''}
+
+    <!-- ALWAYS-VISIBLE COMBINE ROOM & COMBINE BILL SECTION -->
+    <div class="mt-3 pt-2.5 border-t space-y-2">
+      <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">🔗 Multi-Room & Combined Bill</div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="openAddCombineRoomModal(${c.id})" class="py-2.5 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">
+          ➕ Add / Combine Room
+        </button>
+        <button type="button" onclick="${allOccupied.length >= 2 ? `openGroupCheckoutModal(${c.id})` : `openAddCombineRoomModal(${c.id}, true)`}" class="py-2.5 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs font-extrabold shadow-sm">
+          🧾 Combined Bill${linkedGroup.length > 1 ? ` (${linkedGroup.length})` : ''}
+        </button>
+      </div>
+    </div>
+
     <div class="mt-3 pt-3 border-t flex justify-between items-center">
       <span class="text-[11px] text-slate-400">Wrong check-in or cancelled stay?</span>
       <button onclick="requireOwner(() => cancelCabanaCheckIn(${c.id}))" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">❌ Cancel Check-In (No Bill)</button>
     </div>
   `);
+}
+
+function updateCabanaBalancePreview(cabanaId) {
+  const c = state.cabanas.find(x => x.id === cabanaId);
+  const el = document.getElementById("co-balance-display");
+  const curr = document.getElementById("co-curr")?.value || "USD";
+  if (!c || !el) return;
+  const grandLKR = computeCabanaSummary(c).grandLKR;
+  if (curr === "LKR") {
+    el.textContent = `${fmtMoney(grandLKR)} / ${fmtMoney(fromLKR(grandLKR, "USD"), "USD")}`;
+  } else {
+    el.textContent = `${fmtMoney(grandLKR)} / ${fmtMoney(fromLKR(grandLKR, curr), curr)}`;
+  }
 }
 
 function cancelCabanaCheckIn(id) {
@@ -2460,7 +2511,7 @@ function checkoutCabana(id) {
   const calc = computeCabanaSummary(c);
 
   const items = [
-    { name: `${c.name} Stay (${g.nights}N • ${g.mealPlan})`, itemType: "room", isFood: false, qty: 1, totalLKR: calc.roomTotalLKR, included: false },
+    { name: `${c.name} Stay (${g.nights}N × ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`, itemType: "room", isFood: false, qty: 1, totalLKR: calc.roomTotalLKR, included: false },
     ...calc.regularFolio.map(f => ({ name: f.desc + (f.guestNote ? ` (${f.guestNote})` : ""), isFood: isFolioFood(f), isLaundry: isFolioLaundry(f), category: f.category || "", qty: f.qty || 1, totalLKR: Number(f.totalLKR) || 0, included: !!f.included }))
   ];
   if (calc.advLKR > 0) {
@@ -2504,6 +2555,193 @@ function checkoutCabana(id) {
 }
 
 // ==================== MULTI-ROOM CHECK-IN & COMBINED SINGLE BILL ====================
+function getLinkedGroupCabanas(cab) {
+  if (!cab || cab.status !== "occupied" || !cab.guest) return [];
+  const occ = state.cabanas.filter(x => x.status === "occupied" && x.guest);
+  const pGroup = cab.guest.groupId || "";
+  const pName = (cab.guest.name || "").trim().toLowerCase();
+  const pPhone = (cab.guest.phone || "").replace(/[^0-9]/g, "");
+
+  return occ.filter(x => {
+    if (x.id === cab.id) return true;
+    const xGroup = x.guest.groupId || "";
+    const xName = (x.guest.name || "").trim().toLowerCase();
+    const xPhone = (x.guest.phone || "").replace(/[^0-9]/g, "");
+    if (pGroup && xGroup && pGroup === xGroup) return true;
+    if (pName && xName && pName === xName) return true;
+    if (pPhone && pPhone.length >= 7 && xPhone === pPhone) return true;
+    return false;
+  });
+}
+
+function openAddCombineRoomModal(primaryCabanaId, fromCombineBillBtn = false) {
+  const primary = state.cabanas.find(c => c.id === primaryCabanaId);
+  if (!primary || !primary.guest) return;
+  const g = primary.guest;
+  const availCabs = state.cabanas.filter(c => c.status === "available");
+  const otherOcc = state.cabanas.filter(c => c.status === "occupied" && c.guest && c.id !== primary.id);
+  const linkedIds = new Set(getLinkedGroupCabanas(primary).map(x => x.id));
+
+  openModal(`
+    <div class="flex justify-between items-center mb-2">
+      <div>
+        <h3 class="font-bold text-lg">🔗 Add / Combine Rooms — ${esc(g.name)}</h3>
+        <p class="text-[11px] text-slate-500">Primary Room: <strong>${esc(primary.name)}</strong> • All combined rooms merge into 1 Single Bill.</p>
+      </div>
+      <button onclick="openCabanaModal(${primary.id})" class="text-slate-400 font-bold text-lg">✕</button>
+    </div>
+
+    ${fromCombineBillBtn ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-2.5 text-xs mb-3">💡 Currently only <strong>${esc(primary.name)}</strong> is occupied. Add another room below for <strong>${esc(g.name)}</strong> to generate a Combined Single Bill!</div>` : ''}
+
+    ${otherOcc.length > 0 ? `
+    <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 mb-3 space-y-2 text-xs">
+      <div class="font-bold text-indigo-900">Link Already-Occupied Room(s) to ${esc(g.name)}</div>
+      <div class="space-y-1.5 max-h-32 overflow-y-auto">
+        ${otherOcc.map(rc => {
+          const isLinked = linkedIds.has(rc.id);
+          return `<div class="flex items-center justify-between bg-white border rounded-lg px-2.5 py-1.5 gap-2">
+            <div class="min-w-0">
+              <div class="font-bold text-slate-900 truncate">${esc(rc.name)} — ${esc(rc.guest.name)}</div>
+              <div class="text-[10px] text-slate-500">${rc.guest.nights}N × ${fmtMoney(rc.guest.rate, rc.guest.currency)} (${esc(rc.guest.mealPlan)})</div>
+            </div>
+            <button type="button" onclick="toggleLinkRoomToGroup(${primary.id}, ${rc.id})" class="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${isLinked ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-indigo-600 text-white hover:bg-indigo-700'}">
+              ${isLinked ? '✓ Combined' : '🔗 Combine'}
+            </button>
+          </div>`;
+        }).join("")}
+      </div>
+      <div class="flex justify-end">
+        <button type="button" onclick="openGroupCheckoutModal(${primary.id})" class="bg-slate-900 hover:bg-slate-800 text-amber-400 px-3 py-1.5 rounded-lg text-xs font-extrabold">🧾 Go to Combined Single Bill →</button>
+      </div>
+    </div>` : ''}
+
+    ${availCabs.length > 0 ? `
+    <form onsubmit="submitAddCombineRoom(event, ${primary.id})" class="space-y-3 text-xs border-t pt-3">
+      <div class="font-bold text-slate-800 text-sm">➕ Check-In & Combine New Room(s) for ${esc(g.name)}</div>
+      <div>
+        <label class="font-bold text-slate-500 block mb-1">Select Available Cabana(s) *</label>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-36 overflow-y-auto p-1 border rounded-xl bg-slate-50">
+          ${availCabs.map(c => `
+            <label class="flex items-center gap-1.5 border rounded-lg px-2 py-1.5 font-bold bg-white cursor-pointer hover:border-teal-500">
+              <input type="checkbox" name="cabanaIds" value="${c.id}" class="accent-teal-600 w-4 h-4" />
+              <span class="truncate">${esc(c.name)}</span>
+            </label>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="font-bold text-slate-500">Rate / Night</label>
+          <input required type="number" step="0.01" min="0" name="rate" value="${g.rate}" class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-500">Currency</label>
+          <select name="currency" class="w-full border rounded-xl p-2 mt-0.5 font-bold">
+            <option value="USD" ${g.currency==='USD'?'selected':''}>USD ($)</option>
+            <option value="LKR" ${g.currency==='LKR'?'selected':''}>LKR (Rs.)</option>
+            <option value="EUR" ${g.currency==='EUR'?'selected':''}>EUR (€)</option>
+          </select>
+        </div>
+        <div>
+          <label class="font-bold text-slate-500">Nights</label>
+          <input required type="number" min="1" name="nights" value="${g.nights}" class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="font-bold text-slate-500">Pax in Extra Room</label>
+          <input type="number" min="1" name="pax" value="${Number(g.pax) || 2}" class="w-full border rounded-xl p-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="font-bold text-slate-500">Meal Plan</label>
+          <select name="mealPlan" class="w-full border rounded-xl p-2 mt-0.5">
+            <option value="RO" ${g.mealPlan==='RO'?'selected':''}>RO (Room Only)</option>
+            <option value="BB" ${g.mealPlan==='BB'?'selected':''}>BB (Breakfast)</option>
+            <option value="Dinner" ${g.mealPlan==='Dinner'?'selected':''}>Dinner</option>
+            <option value="HB" ${g.mealPlan==='HB'?'selected':''}>HB (B + D)</option>
+            <option value="FB" ${g.mealPlan==='FB'?'selected':''}>FB (Full Board)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="openCabanaModal(${primary.id})" class="px-4 py-2 rounded-xl bg-slate-200 font-bold">Back</button>
+        <button type="submit" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold">✅ Add & Combine Room(s)</button>
+      </div>
+    </form>` : `<div class="text-center text-slate-400 text-xs py-3 border-t">No more available rooms to add right now.</div>`}
+  `);
+}
+
+function toggleLinkRoomToGroup(primaryId, targetId) {
+  const primary = state.cabanas.find(c => c.id === primaryId);
+  const target = state.cabanas.find(c => c.id === targetId);
+  if (!primary?.guest || !target?.guest) return;
+
+  if (!primary.guest.groupId) {
+    primary.guest.groupId = "grp_" + Date.now();
+  }
+  const gid = primary.guest.groupId;
+
+  if (target.guest.groupId === gid) {
+    target.guest.groupId = "";
+    target.guest.billingPref = "Single Bill";
+    toast(`Removed ${target.name} from combined group`);
+  } else {
+    target.guest.groupId = gid;
+    primary.guest.billingPref = "Combined Single Bill";
+    target.guest.billingPref = "Combined Single Bill";
+    toast(`🔗 Combined ${target.name} with ${primary.name}!`);
+  }
+  saveState();
+  openAddCombineRoomModal(primaryId);
+}
+
+function submitAddCombineRoom(e, primaryId) {
+  e.preventDefault();
+  const primary = state.cabanas.find(c => c.id === primaryId);
+  if (!primary?.guest) return;
+  const fd = new FormData(e.target);
+  const selectedIds = fd.getAll("cabanaIds").map(Number);
+  if (selectedIds.length === 0) {
+    return toast("⚠️ Please select at least 1 available room!");
+  }
+
+  if (!primary.guest.groupId) {
+    primary.guest.groupId = "grp_" + Date.now();
+  }
+  const gid = primary.guest.groupId;
+  primary.guest.billingPref = "Combined Single Bill";
+
+  const g = primary.guest;
+  selectedIds.forEach(id => {
+    const c = state.cabanas.find(x => x.id === id);
+    if (!c || c.status !== "available") return;
+    c.status = "occupied";
+    c.folio = [];
+    c.guest = {
+      name: g.name,
+      passport: g.passport || "",
+      country: g.country || "",
+      phone: g.phone || "",
+      partyType: g.partyType || "Family",
+      pax: Number(fd.get("pax")) || 2,
+      billingPref: "Combined Single Bill",
+      mealPlan: fd.get("mealPlan") || g.mealPlan || "RO",
+      rate: Number(fd.get("rate")) || 0,
+      currency: fd.get("currency") || g.currency || "USD",
+      nights: Math.max(1, Number(fd.get("nights")) || 1),
+      checkInDate: g.checkInDate || todayISO(),
+      advancePaidLKR: 0,
+      groupId: gid
+    };
+  });
+
+  saveState();
+  openCabanaModal(primaryId);
+  toast(`🔗 Added & Combined ${selectedIds.length} room${selectedIds.length > 1 ? 's' : ''} with ${primary.name}!`);
+}
 function openMultiCheckInModal() {
   const availCabs = state.cabanas.filter(c => c.status === "available");
   if (availCabs.length === 0) {
@@ -2828,7 +3066,7 @@ function confirmGroupCheckout() {
     existingScLKR += grpScOn ? calc.folioScLKR : calc.totalScLKR;
 
     items.push({
-      name: `${c.name} Stay (${g.nights}N • ${g.mealPlan})`,
+      name: `${c.name} Stay (${g.nights}N × ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`,
       itemType: "room",
       isFood: false,
       qty: 1,
