@@ -707,6 +707,11 @@ let lastSyncError = "";
 let lastCloudUpdatedAt = null;
 let pendingPhotoData = "";
 let pendingIdDocs = { passport: null, nicFront: null, nicBack: null };
+let activeReceiptBillMode = "detailed"; // "detailed" | "summary"
+let activePreviewInvoice = null;
+let activeReceiptBackFn = null;
+let summaryLabelOverrides = {};
+let summaryShowLabelEditor = false;
 let ownerUnlocked = sessionStorage.getItem(OWNER_SESSION_KEY) === "1";
 
 function createCleanState() {
@@ -2331,6 +2336,7 @@ function openCabanaModal(id) {
       <div class="flex flex-wrap gap-1.5">
         <button onclick="closeModal(); document.getElementById('pos-target').value='${c.id}'; switchTab('pos');" class="px-3 py-2 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-xs font-bold">+ Food / Activity</button>
         <button onclick="openGuestLaundryModal(${c.id})" class="px-3 py-2 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-200 text-xs font-bold">+ 🧺 Laundry</button>
+        <button type="button" onclick="openCabanaSummaryPreview(${c.id})" class="px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-bold">✨ Final Summary</button>
       </div>
       <button onclick="checkoutCabana(${c.id})" class="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold">✅ Checkout This Room</button>
     </div>
@@ -3277,9 +3283,12 @@ function openGroupCheckoutModal(primaryCabanaId = null) {
 
     <div id="grp-preview-box" class="bg-slate-900 text-white rounded-xl p-3 text-xs space-y-1.5 mb-4"></div>
 
-    <div class="flex justify-end gap-2">
-      <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-xs font-bold">Cancel</button>
-      <button type="button" onclick="confirmGroupCheckout()" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-extrabold">✅ Checkout & Generate Single Bill</button>
+    <div class="flex flex-wrap justify-between items-center gap-2">
+      <button type="button" onclick="openGroupSummaryPreview()" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-extrabold">✨ Summary Preview</button>
+      <div class="flex gap-2">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-xs font-bold">Cancel</button>
+        <button type="button" onclick="confirmGroupCheckout()" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-extrabold">✅ Checkout & Generate Single Bill</button>
+      </div>
     </div>
   `);
 
@@ -4404,6 +4413,615 @@ function getInvoiceAdvanceBreakdown(inv) {
   };
 }
 
+// ==================== CLEAN FINAL SUMMARY BILL ENGINE ====================
+function stripCabanaPrefixForSummary(name) {
+  return String(name || "").replace(/^Cabana\s+(?:Large|Family|Small)?\s*\d+\s*:\s*/i, "").trim();
+}
+
+function cleanRoomSummaryLabel(name) {
+  const raw = String(name || "").trim();
+  const baseMatch = raw.match(/^(.*?)\s+Stay\b/i);
+  const nightsMatch = raw.match(/\((\d+N)\b/i);
+  if (baseMatch) {
+    return nightsMatch ? `${baseMatch[1].trim()} (${nightsMatch[1]})` : baseMatch[1].trim();
+  }
+  return raw;
+}
+
+function classifySummaryCategory(it) {
+  if (isFolioRoomStay(it)) return { key: "room", label: cleanRoomSummaryLabel(it.name), order: 1 };
+  const amt = Number(it.totalLKR) || 0;
+  if (amt < 0) return { key: "discount", label: "Discount", order: 95 };
+  if (isFolioLaundry(it)) return { key: "laundry", label: "Laundry", order: 60 };
+  if (isFolioExperience(it)) return { key: "experiences", label: "Experiences & Tours", order: 70 };
+  const cleanName = stripCabanaPrefixForSummary(it.name);
+  if (/advance\s*deposit/i.test(cleanName)) return { key: "adv_dep", label: "Advance Deposit", order: 80 };
+  if (/\b(water|mineral|aqua|h2o)\b/i.test(cleanName)) return { key: "water", label: "Water", order: 30 };
+  if (/\b(coffee|espresso|americano|latte|cappuccino|mocha|macchiato|nescafe|flat\s*white)\b/i.test(cleanName)) {
+    return { key: "coffee", label: "Coffee", order: 40 };
+  }
+  if (/\b(tea|chai|milo|hot\s*chocolate)\b/i.test(cleanName)) {
+    return { key: "tea", label: "Tea", order: 45 };
+  }
+  if (/\b(juice|cocktail|mocktail|beer|wine|arrack|liquor|whisky|whiskey|rum|vodka|gin|soda|coke|coca\s*cola|sprite|fanta|pepsi|cola|king\s*coconut|coconut|smoothie|milkshake|soft\s*drink|drink|beverage|lassi)\b/i.test(cleanName) || String(it.category || "").toLowerCase() === "drinks") {
+    return { key: "drinks", label: "Drinks", order: 50 };
+  }
+  if (isFolioFood(it)) return { key: "food", label: "Food", order: 20 };
+  return { key: "other", label: cleanName.replace(/\s*[×x]\s*\d+$/i, "").trim() || "Other Charges", order: 85 };
+}
+
+function buildInvoiceSummaryData(inv) {
+  const advInfo = getInvoiceAdvanceBreakdown(inv);
+  const invRates = getInvoiceRates(inv);
+  const rooms = [];
+  const grouped = {};
+  const otherItems = [];
+
+  advInfo.displayItems.forEach(it => {
+    if (it.included) return;
+    const amtLKR = Number(it.totalLKR) || 0;
+    if (amtLKR === 0) return;
+    const cls = classifySummaryCategory(it);
+    if (cls.key === "room") {
+      rooms.push({ key: `room_${rooms.length}`, defaultLabel: cls.label, amountLKR: amtLKR, order: 1 });
+    } else if (cls.key === "other") {
+      otherItems.push({ label: cls.label, amountLKR: amtLKR });
+    } else {
+      if (!grouped[cls.key]) {
+        grouped[cls.key] = { key: cls.key, defaultLabel: cls.label, amountLKR: 0, order: cls.order };
+      }
+      grouped[cls.key].amountLKR += amtLKR;
+    }
+  });
+
+  const rows = [...rooms];
+  Object.values(grouped)
+    .sort((a, b) => a.order - b.order)
+    .forEach(g => {
+      if (g.amountLKR !== 0) rows.push(g);
+    });
+
+  if (otherItems.length === 1) {
+    rows.push({ key: "other_0", defaultLabel: otherItems[0].label, amountLKR: otherItems[0].amountLKR, order: 85 });
+  } else if (otherItems.length > 1) {
+    const otherSum = otherItems.reduce((s, o) => s + o.amountLKR, 0);
+    if (otherSum !== 0) rows.push({ key: "other_all", defaultLabel: "Other Charges", amountLKR: otherSum, order: 85 });
+  }
+
+  if (rows.length === 0) {
+    rows.push({ key: "none", defaultLabel: "Stay / Services", amountLKR: advInfo.subtotalLKR, order: 1 });
+  }
+
+  const finalRows = rows.map(r => ({
+    key: r.key,
+    defaultLabel: r.defaultLabel,
+    label: (summaryLabelOverrides[r.key] !== undefined && summaryLabelOverrides[r.key].trim() !== "")
+      ? summaryLabelOverrides[r.key].trim()
+      : r.defaultLabel,
+    amountLKR: r.amountLKR
+  }));
+
+  const serviceChargeLKR = Math.max(0, Number(inv?.serviceChargeLKR) || 0);
+  const serviceChargeLabel = inv?.serviceChargeLabel || "Service Charge (10% on Food)";
+  const hasAdvance = advInfo.hasAdvance;
+  const grossTotalLKR = advInfo.grossTotalLKR;
+  const advanceLKR = advInfo.advanceLKR;
+  const netTotalLKR = Math.max(0, Number(inv?.totalLKR) || 0);
+  const isProforma = !!inv?.isProforma;
+  const netLabel = isProforma
+    ? (hasAdvance ? "NET BALANCE DUE" : "NET TOTAL DUE")
+    : (hasAdvance ? "NET TOTAL (PAID)" : "NET TOTAL");
+
+  return {
+    rows: finalRows,
+    serviceChargeLKR,
+    serviceChargeLabel,
+    hasAdvance,
+    grossTotalLKR,
+    advanceLKR,
+    netTotalLKR,
+    isProforma,
+    netLabel,
+    invRates
+  };
+}
+
+function getReceiptInvoiceById(invId) {
+  if (invId === "__PROFORMA__") return activePreviewInvoice;
+  return state.invoices.find(x => x.id === invId) || null;
+}
+
+function buildCabanaDraftInvoice(c) {
+  const g = c.guest;
+  const curr = document.getElementById("co-curr")?.value || g.currency || "LKR";
+  const pay = document.getElementById("co-pay")?.value || "Cash";
+  const calc = computeCabanaSummary(c);
+  const items = [
+    { name: `${c.name} Stay (${g.nights}N × ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`, itemType: "room", isFood: false, qty: 1, totalLKR: calc.roomTotalLKR, included: false },
+    ...calc.regularFolio.map(f => ({ name: f.desc + (f.guestNote ? ` (${f.guestNote})` : ""), isFood: isFolioFood(f), isLaundry: isFolioLaundry(f), category: f.category || "", qty: f.qty || 1, totalLKR: Number(f.totalLKR) || 0, included: !!f.included }))
+  ];
+  const subtotalLKR = Math.max(0, items.reduce((s, x) => s + x.totalLKR, 0));
+  const serviceChargeLKR = calc.totalScLKR;
+  const serviceChargeLabel = calc.checkoutScLKR > 0
+    ? calc.checkoutScLabel
+    : (calc.scFolio.length === 1 ? calc.scFolio[0].desc : "Service Charge (10%)");
+  const grossTotalLKR = Math.max(0, subtotalLKR + serviceChargeLKR);
+  const advanceDeductedLKR = Math.max(0, Math.round(calc.advLKR || 0));
+  const totalLKR = Math.max(0, grossTotalLKR - advanceDeductedLKR);
+  const rateUSD = Number(state.rates?.USD) || 300;
+  const rateEUR = Number(state.rates?.EUR) || 325;
+  return {
+    id: "__PROFORMA__",
+    isProforma: true,
+    billNo: "SUMMARY-EST",
+    date: todayISO(),
+    time: nowTime(),
+    customerName: g.name,
+    customerPhone: g.phone || "",
+    cabanaName: c.name,
+    partyType: `${g.partyType} (${g.pax} pax)`,
+    billingPref: g.billingPref || "Single Bill",
+    items,
+    subtotalLKR,
+    serviceChargeLKR,
+    serviceChargeLabel,
+    ...(advanceDeductedLKR > 0 ? { grossTotalLKR, advanceDeductedLKR } : {}),
+    totalLKR,
+    currency: curr,
+    paymentMethod: pay,
+    rateUSD,
+    rateEUR,
+    totalInCurrency: fromLKR(totalLKR, curr, { USD: rateUSD, EUR: rateEUR })
+  };
+}
+
+function openCabanaSummaryPreview(cabanaId) {
+  const c = state.cabanas.find(x => x.id === cabanaId);
+  if (!c || !c.guest) return;
+  activePreviewInvoice = buildCabanaDraftInvoice(c);
+  activeReceiptBackFn = () => openCabanaModal(cabanaId);
+  summaryLabelOverrides = {};
+  summaryShowLabelEditor = false;
+  showReceiptModal("__PROFORMA__", "summary");
+}
+
+function buildGroupDraftInvoice() {
+  const selected = getSelectedGroupCabanas();
+  if (selected.length === 0) return null;
+  const payerName = (document.getElementById("grp-payer-name")?.value || "").trim() || selected[0].guest.name;
+  const payerPhone = (document.getElementById("grp-payer-phone")?.value || "").trim() || selected.find(c => c.guest.phone)?.guest.phone || "";
+  const curr = document.getElementById("grp-curr")?.value || "LKR";
+  const pay = document.getElementById("grp-pay")?.value || "Cash";
+  const grpScOn = !!document.getElementById("grp-sc-toggle")?.checked;
+  const grpScPct = Math.max(0, Math.min(50, Number(document.getElementById("grp-sc-pct")?.value) || 0));
+  const grpScScope = document.getElementById("grp-sc-scope")?.value || "food";
+
+  const items = [];
+  let totalPax = 0;
+  let foodOnlyTotalLKR = 0;
+  let roomAndFoodTotalLKR = 0;
+  let existingScLKR = 0;
+  let advanceDeductedLKR = 0;
+
+  selected.forEach(c => {
+    const g = c.guest;
+    const calc = computeCabanaSummary(c);
+    totalPax += Number(g.pax) || 1;
+    foodOnlyTotalLKR += Math.max(0, calc.foodFolioLKR);
+    roomAndFoodTotalLKR += Math.max(0, calc.roomTotalLKR + calc.foodFolioLKR);
+    existingScLKR += grpScOn ? calc.folioScLKR : calc.totalScLKR;
+    advanceDeductedLKR += Math.max(0, Math.round(calc.advLKR || 0));
+
+    items.push({
+      name: `${c.name} Stay (${g.nights}N × ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`,
+      itemType: "room",
+      isFood: false,
+      qty: 1,
+      totalLKR: calc.roomTotalLKR,
+      included: false
+    });
+    calc.regularFolio.forEach(f => {
+      items.push({
+        name: `${c.name}: ${f.desc}${f.guestNote ? ` (${f.guestNote})` : ""}`,
+        isFood: isFolioFood(f),
+        isLaundry: isFolioLaundry(f),
+        category: f.category || "",
+        qty: f.qty || 1,
+        totalLKR: Number(f.totalLKR) || 0,
+        included: !!f.included
+      });
+    });
+  });
+
+  const subtotalLKR = Math.max(0, items.reduce((s, x) => s + x.totalLKR, 0));
+  const scBaseLKR = grpScScope === "all" ? roomAndFoodTotalLKR : foodOnlyTotalLKR;
+  const serviceChargeLKR = grpScOn ? Math.round(Math.max(0, scBaseLKR) * (grpScPct / 100)) + existingScLKR : existingScLKR;
+  const serviceChargeLabel = grpScOn
+    ? (grpScScope === "all" ? `Service Charge (${grpScPct}% - Room & Food)` : `Service Charge (${grpScPct}% on Food)`)
+    : "Service Charge (10% on Food)";
+  const grossTotalLKR = Math.max(0, subtotalLKR + serviceChargeLKR);
+  const totalLKR = Math.max(0, grossTotalLKR - advanceDeductedLKR);
+  const cabanaNames = selected.map(c => c.name).join(", ");
+  const rateUSD = Number(state.rates?.USD) || 300;
+  const rateEUR = Number(state.rates?.EUR) || 325;
+
+  return {
+    id: "__PROFORMA__",
+    isProforma: true,
+    billNo: "SUMMARY-EST",
+    date: todayISO(),
+    time: nowTime(),
+    customerName: payerName,
+    customerPhone: payerPhone,
+    cabanaName: cabanaNames,
+    partyType: `Group (${totalPax} pax)`,
+    billingPref: selected.length > 1 ? `Combined Summary (${selected.length} Rooms)` : (selected[0].guest.billingPref || "Single Bill"),
+    items,
+    subtotalLKR,
+    serviceChargeLKR,
+    serviceChargeLabel,
+    ...(advanceDeductedLKR > 0 ? { grossTotalLKR, advanceDeductedLKR } : {}),
+    totalLKR,
+    currency: curr,
+    paymentMethod: pay,
+    rateUSD,
+    rateEUR,
+    totalInCurrency: fromLKR(totalLKR, curr, { USD: rateUSD, EUR: rateEUR })
+  };
+}
+
+function openGroupSummaryPreview() {
+  const draft = buildGroupDraftInvoice();
+  if (!draft) return toast("⚠️ Please select at least 1 cabana!");
+  const primaryId = getSelectedGroupCabanas()[0]?.id || null;
+  activePreviewInvoice = draft;
+  activeReceiptBackFn = () => openGroupCheckoutModal(primaryId);
+  summaryLabelOverrides = {};
+  summaryShowLabelEditor = false;
+  showReceiptModal("__PROFORMA__", "summary");
+}
+
+function buildSummaryReceiptHTML(inv) {
+  const sm = buildInvoiceSummaryData(inv);
+  const curr = inv.currency || "LKR";
+  const r = sm.invRates;
+  const fmt = (lkr) => fmtMoney(fromLKR(lkr, curr, r), curr);
+  const statusPill = sm.isProforma
+    ? `<span class="inline-block bg-amber-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">Final Summary</span>`
+    : `<span class="inline-block bg-emerald-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">Paid • ${esc(inv.paymentMethod || '')}</span>`;
+
+  return `
+    <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white">
+      <div class="h-2 bg-gradient-to-r from-slate-900 via-teal-600 to-amber-500"></div>
+      <div class="px-4 pt-3.5 pb-2.5 text-center border-b border-slate-100">
+        <div class="inline-flex items-center gap-2 justify-center">
+          <span class="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-400 to-teal-500 text-slate-900 font-black text-xs inline-flex items-center justify-center shadow-sm">SE</span>
+          <h2 class="text-lg font-black tracking-wider text-slate-900">SANDY EDGE</h2>
+        </div>
+        <p class="text-[10px] font-bold uppercase tracking-widest text-teal-700 mt-0.5">Kalpitiya • Final Bill Summary</p>
+        <p class="text-[10px] text-slate-500">Kandakkuliya, Kudawa, Kalpitiya • +94 71 057 4295 • +94 75 544 2211</p>
+      </div>
+
+      <div class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-widest text-amber-400 font-bold">Guest</div>
+          <div class="text-xl font-black leading-tight truncate">${esc(inv.customerName || "Guest")}</div>
+          <div class="text-[11px] text-slate-300 truncate mt-0.5">${esc(inv.cabanaName || "")}${inv.billingPref ? ` • ${esc(inv.billingPref)}` : ""}</div>
+        </div>
+        <div class="text-right shrink-0 space-y-1">
+          ${statusPill}
+          <div class="text-[10px] font-mono text-slate-300">${esc(inv.billNo || "")}</div>
+          <div class="text-[10px] text-slate-400">${esc(inv.date || "")}</div>
+        </div>
+      </div>
+
+      <div class="px-4 py-3 space-y-2 text-sm">
+        ${sm.rows.map(row => `
+          <div class="flex items-center justify-between gap-3 py-1 border-b border-dashed border-slate-200">
+            <span class="font-semibold ${row.amountLKR < 0 ? 'text-rose-600' : 'text-slate-800'}">${esc(row.label)}</span>
+            <span class="font-mono font-bold whitespace-nowrap ${row.amountLKR < 0 ? 'text-rose-600' : 'text-slate-900'}">${fmt(row.amountLKR)}</span>
+          </div>
+        `).join("")}
+
+        ${sm.serviceChargeLKR > 0 ? `
+          <div class="flex items-center justify-between gap-3 py-1 border-b border-dashed border-amber-200 text-amber-800 text-xs font-bold">
+            <span>${esc(sm.serviceChargeLabel)}</span>
+            <span class="font-mono whitespace-nowrap">${fmt(sm.serviceChargeLKR)}</span>
+          </div>
+        ` : ""}
+
+        ${sm.hasAdvance ? `
+          <div class="pt-2 space-y-1.5">
+            <div class="flex items-center justify-between text-sm font-bold text-slate-700">
+              <span>Total</span>
+              <span class="font-mono">${fmt(sm.grossTotalLKR)}</span>
+            </div>
+            <div class="flex items-center justify-between text-sm font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5">
+              <span>Advance Paid</span>
+              <span class="font-mono">-${fmt(sm.advanceLKR)}</span>
+            </div>
+          </div>
+        ` : ""}
+
+        <div class="mt-2.5 bg-slate-900 text-white rounded-xl px-3.5 py-3 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-black tracking-wide uppercase">${esc(sm.netLabel)}</div>
+            ${curr !== "LKR" ? `<div class="text-[10px] text-slate-400">≈ ${fmtMoney(sm.netTotalLKR)} (1 ${curr} = Rs.${curr === "USD" ? r.USD : r.EUR})</div>` : ''}
+          </div>
+          <div class="text-xl font-black text-amber-400 font-mono whitespace-nowrap">${fmt(sm.netTotalLKR)}</div>
+        </div>
+      </div>
+
+      <div class="px-4 pb-3 pt-1 text-center text-[10px] text-slate-500">
+        Thank you for staying &amp; dining at Sandy Edge Kalpitiya! 🌊
+      </div>
+    </div>
+  `;
+}
+
+function renderSummaryReceiptToCanvas(inv) {
+  const sm = buildInvoiceSummaryData(inv);
+  const curr = inv.currency || "LKR";
+  const r = sm.invRates;
+  const fmt = (lkr) => fmtMoney(fromLKR(lkr, curr, r), curr);
+  const W = 1080;
+  const padX = 72;
+  const fontBase = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+  const scH = sm.serviceChargeLKR > 0 ? 64 : 0;
+  const advH = sm.hasAdvance ? 132 : 0;
+  const lkrEqH = curr !== "LKR" ? 34 : 0;
+  const rowsH = sm.rows.length * 68;
+
+  const H = 18
+    + 186
+    + 168
+    + 46
+    + rowsH
+    + scH
+    + 28
+    + advH
+    + 122 + lkrEqH
+    + 92;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+
+  const grad = ctx.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0, "#0f172a");
+  grad.addColorStop(0.5, "#0d9488");
+  grad.addColorStop(1, "#f59e0b");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, 18);
+
+  let y = 84;
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#0f172a";
+  ctx.font = `900 50px ${fontBase}`;
+  ctx.fillText("SANDY EDGE", W / 2, y);
+
+  y += 40;
+  ctx.fillStyle = "#0d9488";
+  ctx.font = `800 22px ${fontBase}`;
+  ctx.fillText("KALPITIYA  •  FINAL BILL SUMMARY", W / 2, y);
+
+  y += 34;
+  ctx.fillStyle = "#64748b";
+  ctx.font = `400 21px ${fontBase}`;
+  ctx.fillText("Kandakkuliya, Kudawa, Kalpitiya  •  +94 71 057 4295  •  +94 75 544 2211", W / 2, y);
+
+  y += 38;
+  const bannerH = 152;
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(0, y, W, bannerH);
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#fbbf24";
+  ctx.font = `800 20px ${fontBase}`;
+  ctx.fillText("GUEST", padX, y + 40);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `900 48px ${fontBase}`;
+  const guestName = String(inv.customerName || "Guest");
+  ctx.fillText(guestName.length > 22 ? guestName.slice(0, 21) + "…" : guestName, padX, y + 94);
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = `500 22px ${fontBase}`;
+  const unitTxt = `${inv.cabanaName || ""}${inv.billingPref ? "  •  " + inv.billingPref : ""}`;
+  ctx.fillText(unitTxt.length > 42 ? unitTxt.slice(0, 41) + "…" : unitTxt, padX, y + 130);
+
+  ctx.textAlign = "right";
+  const badgeText = sm.isProforma ? "SUMMARY" : `PAID • ${String(inv.paymentMethod || "").toUpperCase()}`;
+  ctx.font = `800 18px ${fontBase}`;
+  const bw = Math.max(150, ctx.measureText(badgeText).width + 34);
+  const bx = W - padX - bw;
+  const by = y + 26;
+  ctx.fillStyle = sm.isProforma ? "#fbbf24" : "#34d399";
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(bx, by, bw, 36, 18);
+  else ctx.rect(bx, by, bw, 36);
+  ctx.fill();
+  ctx.fillStyle = "#0f172a";
+  ctx.textAlign = "center";
+  ctx.fillText(badgeText, bx + bw / 2, by + 24);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = `600 22px ${fontBase}`;
+  ctx.fillText(inv.billNo || "", W - padX, y + 96);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = `400 20px ${fontBase}`;
+  ctx.fillText(inv.date || "", W - padX, y + 128);
+
+  y += bannerH + 54;
+
+  sm.rows.forEach((row, idx) => {
+    ctx.textAlign = "left";
+    ctx.fillStyle = row.amountLKR < 0 ? "#e11d48" : "#1e293b";
+    ctx.font = `600 33px ${fontBase}`;
+    ctx.fillText(row.label, padX, y);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = row.amountLKR < 0 ? "#e11d48" : "#0f172a";
+    ctx.font = `700 33px ${fontBase}`;
+    ctx.fillText(fmt(row.amountLKR), W - padX, y);
+
+    if (idx < sm.rows.length - 1 || sm.serviceChargeLKR > 0) {
+      ctx.save();
+      ctx.setLineDash([6, 8]);
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(padX, y + 22);
+      ctx.lineTo(W - padX, y + 22);
+      ctx.stroke();
+      ctx.restore();
+    }
+    y += 68;
+  });
+
+  if (sm.serviceChargeLKR > 0) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#92400e";
+    ctx.font = `700 29px ${fontBase}`;
+    ctx.fillText(sm.serviceChargeLabel, padX, y);
+    ctx.textAlign = "right";
+    ctx.fillText(fmt(sm.serviceChargeLKR), W - padX, y);
+    y += 64;
+  }
+
+  y -= 6;
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(padX, y);
+  ctx.lineTo(W - padX, y);
+  ctx.stroke();
+  y += 42;
+
+  if (sm.hasAdvance) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#334155";
+    ctx.font = `700 32px ${fontBase}`;
+    ctx.fillText("Total", padX, y);
+    ctx.textAlign = "right";
+    ctx.fillText(fmt(sm.grossTotalLKR), W - padX, y);
+    y += 52;
+
+    ctx.fillStyle = "#ecfdf5";
+    ctx.fillRect(padX - 16, y - 34, W - padX * 2 + 32, 54);
+    ctx.strokeStyle = "#a7f3d0";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(padX - 16, y - 34, W - padX * 2 + 32, 54);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#047857";
+    ctx.font = `800 31px ${fontBase}`;
+    ctx.fillText("Advance Paid", padX, y + 4);
+    ctx.textAlign = "right";
+    ctx.fillText(`-${fmt(sm.advanceLKR)}`, W - padX, y + 4);
+    y += 72;
+  }
+
+  const pillH = 104 + lkrEqH;
+  ctx.fillStyle = "#0f172a";
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(padX - 16, y - 16, W - padX * 2 + 32, pillH, 20);
+  else ctx.rect(padX - 16, y - 16, W - padX * 2 + 32, pillH);
+  ctx.fill();
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `900 34px ${fontBase}`;
+  ctx.fillText(sm.netLabel, padX + 18, y + 48);
+
+  if (curr !== "LKR") {
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = `500 22px ${fontBase}`;
+    ctx.fillText(`LKR Equivalent: ${fmtMoney(sm.netTotalLKR)}  (1 ${curr} = Rs.${curr === "USD" ? r.USD : r.EUR})`, padX + 18, y + 84);
+  }
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#fbbf24";
+  ctx.font = `900 46px ${fontBase}`;
+  ctx.fillText(fmt(sm.netTotalLKR), W - padX - 18, y + 52);
+
+  y += pillH + 40;
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#64748b";
+  ctx.font = `500 23px ${fontBase}`;
+  ctx.fillText("Thank you for staying & dining at Sandy Edge Kalpitiya! 🌊", W / 2, y);
+
+  return canvas;
+}
+
+function buildSummaryWhatsAppText(inv) {
+  const sm = buildInvoiceSummaryData(inv);
+  const curr = inv.currency || "LKR";
+  const r = sm.invRates;
+  const fmt = (lkr) => fmtMoney(fromLKR(lkr, curr, r), curr);
+  return [
+    `*SANDY EDGE • KALPITIYA*`,
+    `Final Bill Summary${sm.isProforma ? '' : ` • *${inv.billNo}*`}`,
+    `Date: ${inv.date}`,
+    `*Guest: ${inv.customerName}*`,
+    `-------------------------`,
+    ...sm.rows.map(row => `${row.label}: ${fmt(row.amountLKR)}`),
+    ...(sm.serviceChargeLKR > 0 ? [`${sm.serviceChargeLabel}: ${fmt(sm.serviceChargeLKR)}`] : []),
+    `-------------------------`,
+    ...(sm.hasAdvance ? [
+      `*Total: ${fmt(sm.grossTotalLKR)}*`,
+      `Advance Paid: -${fmt(sm.advanceLKR)}`,
+      `-------------------------`
+    ] : []),
+    `*${sm.netLabel}: ${fmt(sm.netTotalLKR)}*${sm.isProforma ? '' : ` (${inv.paymentMethod})`}`,
+    ...(curr !== "LKR" ? [`LKR Equivalent: ${fmtMoney(sm.netTotalLKR)}`] : []),
+    ``,
+    `Thank you for staying & dining at Sandy Edge Kalpitiya! 🌊`
+  ].join("\n");
+}
+
+function setReceiptBillMode(invId, mode) {
+  activeReceiptBillMode = mode;
+  showReceiptModal(invId, mode, true);
+}
+
+function toggleSummaryLabelEditor(invId) {
+  summaryShowLabelEditor = !summaryShowLabelEditor;
+  showReceiptModal(invId, "summary", true);
+}
+
+function updateSummaryLabelOverride(invId, key, val) {
+  summaryLabelOverrides[key] = val;
+  const inv = getReceiptInvoiceById(invId);
+  if (!inv) return;
+  const html = buildSummaryReceiptHTML(inv);
+  const box = document.getElementById("receipt-display-box");
+  if (box) box.innerHTML = html;
+  const pr = document.getElementById("print-area");
+  if (pr) pr.innerHTML = html;
+}
+
+function resetSummaryLabelOverrides(invId) {
+  summaryLabelOverrides = {};
+  showReceiptModal(invId, "summary", true);
+}
+
+function closeReceiptModalWithBack() {
+  if (typeof activeReceiptBackFn === "function") {
+    const fn = activeReceiptBackFn;
+    activeReceiptBackFn = null;
+    fn();
+  } else {
+    closeModal();
+  }
+}
+
 function renderReceiptToCanvas(inv) {
   const W = 1080;
   const padX = 72;
@@ -4732,7 +5350,7 @@ function renderReceiptToCanvas(inv) {
   ctx.fillStyle = "#0f172a";
   ctx.font = `900 38px ${fontBase}`;
   ctx.textAlign = "left";
-  ctx.fillText(`TOTAL PAID (${inv.currency})`, padX, y);
+  ctx.fillText(inv.isProforma ? `BALANCE DUE (${inv.currency})` : `TOTAL PAID (${inv.currency})`, padX, y);
   ctx.textAlign = "right";
   ctx.font = `900 40px ${fontBase}`;
   ctx.fillText(fmtMoney(inv.totalInCurrency, inv.currency), W - padX, y);
@@ -4763,10 +5381,11 @@ function renderReceiptToCanvas(inv) {
   return canvas;
 }
 
-function getReceiptPngBlob(inv) {
+function getReceiptPngBlob(inv, mode = null) {
   return new Promise((resolve, reject) => {
     try {
-      const canvas = renderReceiptToCanvas(inv);
+      const useMode = mode || activeReceiptBillMode || "detailed";
+      const canvas = useMode === "summary" ? renderSummaryReceiptToCanvas(inv) : renderReceiptToCanvas(inv);
       canvas.toBlob(blob => {
         if (blob) resolve(blob);
         else reject(new Error("Could not generate receipt image"));
@@ -4788,47 +5407,62 @@ function triggerBlobDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-async function shareReceiptImage(invId) {
-  const inv = state.invoices.find(x => x.id === invId);
+async function shareReceiptImage(invId, forceMode = null) {
+  const inv = getReceiptInvoiceById(invId);
   if (!inv) return;
+  const useMode = forceMode || (invId === "__PROFORMA__" ? activeReceiptBillMode : (isModalOpen() && window._lastOpenReceiptId === invId ? activeReceiptBillMode : "detailed"));
   try {
-    const blob = await getReceiptPngBlob(inv);
-    const filename = `SandyEdge_${inv.billNo}.png`;
+    const blob = await getReceiptPngBlob(inv, useMode);
+    const safeGuest = (inv.customerName || "Guest").replace(/[^a-zA-Z0-9_-]+/g, "_");
+    const suffix = useMode === "summary" ? "_Summary" : "";
+    const filename = inv.isProforma
+      ? `SandyEdge_${safeGuest}${suffix}.png`
+      : `SandyEdge_${inv.billNo}${suffix}.png`;
     const file = new File([blob], filename, { type: "image/png" });
 
     if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({
         files: [file],
-        title: `Sandy Edge Bill • ${inv.billNo}`
+        title: `Sandy Edge ${useMode === "summary" ? "Summary Bill" : "Bill"} • ${inv.customerName || inv.billNo}`
       });
       return;
     }
 
-    // Fallback for desktop browsers that don't support native file sharing
     triggerBlobDownload(blob, filename);
     toast("📸 Bill image saved! Attach it in WhatsApp.");
   } catch (err) {
-    if (err && err.name === "AbortError") return; // User closed share sheet
+    if (err && err.name === "AbortError") return;
     toast("⚠️ Share error: " + (err.message || err));
   }
 }
 
-async function downloadReceiptImage(invId) {
-  const inv = state.invoices.find(x => x.id === invId);
+async function downloadReceiptImage(invId, forceMode = null) {
+  const inv = getReceiptInvoiceById(invId);
   if (!inv) return;
+  const useMode = forceMode || activeReceiptBillMode || "detailed";
   try {
-    const blob = await getReceiptPngBlob(inv);
-    triggerBlobDownload(blob, `SandyEdge_${inv.billNo}.png`);
-    toast(`📸 Saved SandyEdge_${inv.billNo}.png`);
+    const blob = await getReceiptPngBlob(inv, useMode);
+    const safeGuest = (inv.customerName || "Guest").replace(/[^a-zA-Z0-9_-]+/g, "_");
+    const suffix = useMode === "summary" ? "_Summary" : "";
+    const filename = inv.isProforma
+      ? `SandyEdge_${safeGuest}${suffix}.png`
+      : `SandyEdge_${inv.billNo}${suffix}.png`;
+    triggerBlobDownload(blob, filename);
+    toast(`📸 Saved ${filename}`);
   } catch (err) {
     toast("⚠️ Could not save image");
   }
 }
 
-function buildWhatsAppBillURL(inv, customPhone = "") {
+function buildWhatsAppBillURL(inv, customPhone = "", mode = "detailed") {
   const rawPhone = (customPhone || inv.customerPhone || "").replace(/[^0-9]/g, "");
   let phone = rawPhone;
   if (phone.startsWith("0") && phone.length === 10) phone = "94" + phone.slice(1);
+
+  if (mode === "summary") {
+    const encodedSum = encodeURIComponent(buildSummaryWhatsAppText(inv));
+    return phone ? `https://wa.me/${phone}?text=${encodedSum}` : `https://wa.me/?text=${encodedSum}`;
+  }
 
   const advInfo = getInvoiceAdvanceBreakdown(inv);
   const sec = getInvoiceSections({ ...inv, items: advInfo.displayItems });
@@ -4871,7 +5505,7 @@ function buildWhatsAppBillURL(inv, customPhone = "") {
       `Less: Advance Paid: -${fmtMoney(fromLKR(advInfo.advanceLKR, inv.currency, invRates), inv.currency)}`
     ] : []),
     `-------------------------`,
-    `*TOTAL PAID: ${fmtMoney(inv.totalInCurrency, inv.currency)}* (${inv.paymentMethod})`,
+    `*${inv.isProforma ? 'BALANCE DUE' : 'TOTAL PAID'}: ${fmtMoney(inv.totalInCurrency, inv.currency)}*${inv.isProforma ? '' : ` (${inv.paymentMethod})`}`,
     ...(inv.currency !== "LKR" ? [`LKR Equivalent: ${fmtMoney(inv.totalLKR)} (1 ${inv.currency} = Rs.${inv.currency === "USD" ? invRates.USD : invRates.EUR})`] : []),
     ``,
     `Thank you for staying & dining at Sandy Edge Kalpitiya! 🌊`,
@@ -4883,15 +5517,15 @@ function buildWhatsAppBillURL(inv, customPhone = "") {
 }
 
 function sendWhatsAppBill(invId) {
-  const inv = state.invoices.find(x => x.id === invId);
+  const inv = getReceiptInvoiceById(invId);
   if (!inv) return;
   const phoneInp = document.getElementById("wa-bill-phone");
   const ph = phoneInp ? phoneInp.value.trim() : (inv.customerPhone || "");
-  if (ph && ph !== inv.customerPhone) {
+  if (!inv.isProforma && ph && ph !== inv.customerPhone) {
     inv.customerPhone = ph;
     saveState();
   }
-  window.open(buildWhatsAppBillURL(inv, ph), "_blank");
+  window.open(buildWhatsAppBillURL(inv, ph, activeReceiptBillMode || "detailed"), "_blank");
 }
 
 function renderInvoices() {
@@ -4915,17 +5549,25 @@ function renderInvoices() {
           return `${fmtMoney(i.totalInCurrency, i.currency)}<div class="text-[10px] text-slate-400">${ai.hasAdvance ? `<span class="text-emerald-700 font-semibold">Adv -${fmtMoney(ai.advanceLKR)} • </span>` : ''}${fmtMoney(i.totalLKR)}</div>`;
         })()}</td>
         <td class="p-3 text-right whitespace-nowrap space-x-1">
-          <button onclick="shareReceiptImage('${i.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-xs font-bold" title="Share Receipt Photo to WhatsApp">📸 WhatsApp Bill</button>
-          <button onclick="showReceiptModal('${i.id}')" class="bg-slate-900 text-white px-2.5 py-1 rounded-lg text-xs font-bold">View / Print</button>
+          <button onclick="showReceiptModal('${i.id}', 'summary')" class="bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 rounded-lg text-xs font-extrabold" title="Open Clean Final Summary Bill">✨ Summary</button>
+          <button onclick="shareReceiptImage('${i.id}', 'detailed')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-xs font-bold" title="Share Detailed Receipt Photo to WhatsApp">📸 WhatsApp Bill</button>
+          <button onclick="showReceiptModal('${i.id}', 'detailed')" class="bg-slate-900 text-white px-2.5 py-1 rounded-lg text-xs font-bold">View / Print</button>
           <button onclick="requireOwner(() => openEditInvoiceModal('${i.id}'))" class="bg-amber-100 hover:bg-amber-200 text-amber-900 px-2 py-1 rounded-lg text-xs font-bold" title="Edit Bill Prices & Items">✏️</button>
           <button onclick="requireOwner(() => deleteInvoice('${i.id}'))" class="bg-rose-100 hover:bg-rose-200 text-rose-700 px-2 py-1 rounded-lg text-xs font-bold" title="Delete Invoice">🗑️</button>
         </td>
       </tr>`).join("");
 }
 
-function showReceiptModal(invId) {
-  const i = state.invoices.find(x => x.id === invId);
+function showReceiptModal(invId, billMode = "detailed", preserveDraft = false) {
+  const i = getReceiptInvoiceById(invId);
   if (!i) return;
+  if (!preserveDraft) {
+    if (invId !== "__PROFORMA__") activeReceiptBackFn = null;
+    summaryLabelOverrides = {};
+    summaryShowLabelEditor = false;
+  }
+  activeReceiptBillMode = billMode === "summary" ? "summary" : "detailed";
+  window._lastOpenReceiptId = invId;
   const advInfo = getInvoiceAdvanceBreakdown(i);
   const sec = getInvoiceSections({ ...i, items: advInfo.displayItems });
   const invRates = getInvoiceRates(i);
@@ -4987,20 +5629,51 @@ function showReceiptModal(invId) {
       </tbody>
     </table>
     <div class="flex justify-between font-black text-base">
-      <span>TOTAL PAID (${i.currency})</span>
+      <span>${i.isProforma ? `BALANCE DUE (${i.currency})` : `TOTAL PAID (${i.currency})`}</span>
       <span>${fmtMoney(i.totalInCurrency, i.currency)}</span>
     </div>
     ${i.currency !== "LKR" ? `<div class="text-right text-[11px] text-slate-500">LKR Equivalent: ${fmtMoney(i.totalLKR)} • Rate: 1 ${i.currency} = Rs.${i.currency === "USD" ? invRates.USD : invRates.EUR}</div>` : ''}
     <p class="text-center text-[11px] text-slate-500 mt-4 pt-2 border-t">Thank you for staying & dining at Sandy Edge Kalpitiya! 🌊</p>
   `;
 
-  document.getElementById("print-area").innerHTML = receiptHTML;
+  const isSum = activeReceiptBillMode === "summary";
+  const summaryHTML = isSum ? buildSummaryReceiptHTML(i) : "";
+  const activeDisplayHTML = isSum ? summaryHTML : receiptHTML;
+  const smForEdit = isSum ? buildInvoiceSummaryData(i) : null;
+
+  document.getElementById("print-area").innerHTML = activeDisplayHTML;
   openModal(`
-    ${receiptHTML}
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <div class="inline-flex bg-slate-100 p-1 rounded-xl gap-1 flex-1">
+        <button type="button" onclick="setReceiptBillMode('${i.id}', 'detailed')" class="flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition ${!isSum ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-200'}">📋 Detailed Bill</button>
+        <button type="button" onclick="setReceiptBillMode('${i.id}', 'summary')" class="flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition ${isSum ? 'bg-amber-400 text-slate-950 shadow-sm' : 'text-slate-600 hover:bg-slate-200'}">✨ Clean Summary</button>
+      </div>
+      ${isSum ? `<button type="button" onclick="toggleSummaryLabelEditor('${i.id}')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ${summaryShowLabelEditor ? 'bg-slate-900 text-amber-400 border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}" title="Rename summary labels (e.g. Cabana 5)">✏️ Labels</button>` : ''}
+    </div>
+
+    ${i.isProforma ? `<div class="mb-2.5 text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 text-center">Preview only — not checked out or saved to Cashbook yet.</div>` : ''}
+
+    ${isSum && summaryShowLabelEditor && smForEdit ? `
+      <div class="mb-3 bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-700">Rename Labels (Totals stay exact)</span>
+          <button type="button" onclick="resetSummaryLabelOverrides('${i.id}')" class="text-[10px] font-bold text-teal-700 hover:underline">Reset</button>
+        </div>
+        ${smForEdit.rows.map(row => `
+          <div class="flex items-center gap-2">
+            <input type="text" value="${esc(row.label)}" oninput="updateSummaryLabelOverride('${i.id}', '${esc(row.key)}', this.value)" class="flex-1 border rounded-lg px-2 py-1 bg-white text-xs font-semibold" />
+            <span class="font-mono text-slate-500 text-[11px] w-20 text-right shrink-0">${fmtMoney(fromLKR(row.amountLKR, i.currency, smForEdit.invRates), i.currency)}</span>
+          </div>
+        `).join("")}
+      </div>
+    ` : ''}
+
+    <div id="receipt-display-box">${activeDisplayHTML}</div>
+
     <div class="mt-4 pt-3 border-t space-y-2.5">
       <div class="grid grid-cols-2 gap-2">
-        <button onclick="shareReceiptImage('${i.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2.5 rounded-xl text-xs font-extrabold shadow-sm">📸 Share Bill Image (WhatsApp)</button>
-        <button onclick="downloadReceiptImage('${i.id}')" class="bg-slate-900 hover:bg-slate-800 text-amber-400 px-3 py-2.5 rounded-xl text-xs font-bold">💾 Save Bill Photo</button>
+        <button onclick="shareReceiptImage('${i.id}', activeReceiptBillMode)" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2.5 rounded-xl text-xs font-extrabold shadow-sm">📸 Share ${isSum ? 'Summary' : 'Bill'} Image</button>
+        <button onclick="downloadReceiptImage('${i.id}', activeReceiptBillMode)" class="bg-slate-900 hover:bg-slate-800 text-amber-400 px-3 py-2.5 rounded-xl text-xs font-bold">💾 Save ${isSum ? 'Summary' : 'Bill'} Photo</button>
       </div>
       <div class="flex items-center gap-2">
         <input id="wa-bill-phone" type="tel" value="${esc(i.customerPhone || '')}" placeholder="Guest WhatsApp (for Text Bill)" class="border rounded-xl px-3 py-1.5 text-xs flex-1" />
@@ -5008,8 +5681,9 @@ function showReceiptModal(invId) {
       </div>
       <div class="flex flex-wrap justify-between items-center gap-2 pt-1">
         <div class="flex gap-1.5">
+          ${i.isProforma ? `<button type="button" onclick="closeReceiptModalWithBack()" class="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold">← Back to Checkout</button>` : `
           <button onclick="requireOwner(() => openEditInvoiceModal('${i.id}'))" class="px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-bold">✏️ Edit Bill</button>
-          <button onclick="requireOwner(() => deleteInvoice('${i.id}', true))" class="px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold" title="Delete Bill">🗑️</button>
+          <button onclick="requireOwner(() => deleteInvoice('${i.id}', true))" class="px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold" title="Delete Bill">🗑️</button>`}
         </div>
         <div class="flex gap-2">
           <button onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-slate-200 text-xs font-bold">Close</button>
