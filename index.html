@@ -856,6 +856,57 @@ const diffDays = (startISO, endISO) => {
   const b = Date.UTC(bP[0], (bP[1] || 1) - 1, bP[2] || 1);
   return Math.max(1, Math.round((b - a) / 86400000));
 };
+function getGuestStayDates(g) {
+  const checkIn = (g && g.checkInDate) ? String(g.checkInDate) : todayISO();
+  const nights = Math.max(1, Number(g && g.nights) || 1);
+  const rawOut = (g && g.checkOutDate) ? String(g.checkOutDate) : "";
+  const checkOut = (rawOut && rawOut > checkIn) ? rawOut : addDaysISO(checkIn, nights);
+  return { checkIn, checkOut, nights };
+}
+
+function resolveStayDates(checkInVal, checkOutVal, nightsVal) {
+  const checkInDate = (checkInVal && String(checkInVal).trim()) ? String(checkInVal).trim() : todayISO();
+  const outClean = (checkOutVal && String(checkOutVal).trim()) ? String(checkOutVal).trim() : "";
+  if (outClean && outClean > checkInDate) {
+    return { checkInDate, checkOutDate: outClean, nights: diffDays(checkInDate, outClean) };
+  }
+  const nights = Math.max(1, Math.round(Number(nightsVal) || 1));
+  return { checkInDate, checkOutDate: addDaysISO(checkInDate, nights), nights };
+}
+
+function syncStayDates(prefix, changedField) {
+  const inEl = document.getElementById(`${prefix}-checkin`);
+  const outEl = document.getElementById(`${prefix}-checkout`);
+  const nEl = document.getElementById(`${prefix}-nights`);
+  if (!inEl || !outEl || !nEl) return;
+  const inVal = inEl.value || todayISO();
+  if (!inEl.value) inEl.value = inVal;
+
+  if (changedField === "nights") {
+    const n = Math.max(1, Math.round(Number(nEl.value) || 1));
+    outEl.value = addDaysISO(inVal, n);
+    outEl.min = addDaysISO(inVal, 1);
+    return;
+  }
+
+  if (changedField === "in") {
+    outEl.min = addDaysISO(inVal, 1);
+    if (!outEl.value || outEl.value <= inVal) {
+      const n = Math.max(1, Math.round(Number(nEl.value) || 1));
+      outEl.value = addDaysISO(inVal, n);
+    }
+    nEl.value = diffDays(inVal, outEl.value);
+    return;
+  }
+
+  if (changedField === "out") {
+    if (!outEl.value || outEl.value <= inVal) {
+      outEl.value = addDaysISO(inVal, 1);
+    }
+    nEl.value = diffDays(inVal, outEl.value);
+  }
+}
+
 const nowTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
 
@@ -1847,13 +1898,17 @@ function renderDashboard() {
 
   document.getElementById("dash-occupied-list").innerHTML = occ.length === 0
     ? `<p class="text-slate-400">No guests checked in right now.</p>`
-    : occ.map(c => `<div onclick="openCabanaModal(${c.id})" class="cursor-pointer flex justify-between items-center bg-teal-50 border border-teal-200 px-3 py-2 rounded-xl hover:bg-teal-100">
+    : occ.map(c => {
+        const stay = getGuestStayDates(c.guest);
+        return `<div onclick="openCabanaModal(${c.id})" class="cursor-pointer flex justify-between items-center bg-teal-50 border border-teal-200 px-3 py-2 rounded-xl hover:bg-teal-100">
         <div>
           <span class="font-bold text-teal-900">${c.name}</span> — <span>${esc(c.guest.name)}</span>
           <div class="text-[11px] text-slate-600">${esc(c.guest.partyType)} • ${c.guest.pax} pax • ${esc(c.guest.mealPlan)}</div>
+          <div class="text-[10px] text-teal-800 font-semibold mt-0.5">📅 ${esc(stay.checkIn)} → ${esc(stay.checkOut)} (${stay.nights}N)</div>
         </div>
         <span class="text-xs font-bold text-teal-700">Open →</span>
-      </div>`).join("");
+      </div>`;
+      }).join("");
 
   const upcoming = state.bookings.filter(b => b.status === "confirmed").sort((a, b) => a.checkIn.localeCompare(b.checkIn)).slice(0, 5);
   document.getElementById("dash-bookings-list").innerHTML = upcoming.length === 0
@@ -1924,9 +1979,11 @@ function renderCabanas() {
       </div>
       ${c.status === "occupied" ? (() => {
         const grpList = getLinkedGroupCabanas(c);
+        const stay = getGuestStayDates(c.guest);
         return `
         <div class="mt-2 font-semibold text-xs truncate">${esc(c.guest.name)}</div>
         <div class="text-[10px] opacity-90">${esc(c.guest.partyType)} (${c.guest.pax}) • ${esc(c.guest.mealPlan)}</div>
+        <div class="text-[10px] text-amber-200 font-semibold mt-0.5 truncate">📅 ${esc(stay.checkIn)} → ${esc(stay.checkOut)}</div>
         <div class="text-[10px] opacity-85 mt-0.5 flex items-center justify-between gap-1">
           <span class="truncate">${esc(c.guest.billingPref)}</span>
           ${grpList.length > 1 ? `<span class="bg-amber-400 text-slate-950 px-1.5 py-0.5 rounded-full text-[9px] font-black shrink-0">🔗 ${grpList.length} Rooms</span>` : ''}
@@ -2152,6 +2209,16 @@ function openCabanaModal(id) {
             </select>
           </div>
         </div>
+        <div class="grid grid-cols-2 gap-2 bg-teal-50/70 border border-teal-200 rounded-xl p-2.5">
+          <div>
+            <label for="ci-checkin" class="text-xs font-bold text-teal-800">📅 Check-In Date *</label>
+            <input id="ci-checkin" type="date" name="checkInDate" value="${todayISO()}" required onchange="syncStayDates('ci', 'in')" class="w-full border border-teal-300 bg-white rounded-xl p-2 mt-0.5 font-semibold" />
+          </div>
+          <div>
+            <label for="ci-checkout" class="text-xs font-bold text-teal-800">📅 Check-Out Date *</label>
+            <input id="ci-checkout" type="date" name="checkOutDate" value="${addDaysISO(todayISO(), 2)}" min="${addDaysISO(todayISO(), 1)}" required onchange="syncStayDates('ci', 'out')" class="w-full border border-teal-300 bg-white rounded-xl p-2 mt-0.5 font-semibold" />
+          </div>
+        </div>
         <div class="grid grid-cols-3 gap-2">
           <div>
             <label class="text-xs font-bold text-slate-500">Rate / Night</label>
@@ -2166,8 +2233,8 @@ function openCabanaModal(id) {
             </select>
           </div>
           <div>
-            <label class="text-xs font-bold text-slate-500">Nights</label>
-            <input type="number" name="nights" value="2" min="1" required class="w-full border rounded-xl p-2" />
+            <label for="ci-nights" class="text-xs font-bold text-slate-500">Nights</label>
+            <input id="ci-nights" type="number" name="nights" value="2" min="1" required oninput="syncStayDates('ci', 'nights')" class="w-full border rounded-xl p-2 font-bold" />
           </div>
         </div>
         <div>
@@ -2192,10 +2259,14 @@ function openCabanaModal(id) {
   const perNightLKR = toLKR(rateNum, g.currency || "LKR");
   const secondaryCurr = g.currency && g.currency !== "LKR" ? g.currency : "USD";
 
+  const stay = getGuestStayDates(g);
   const allOccupied = state.cabanas.filter(x => x.status === "occupied" && x.guest);
   const linkedGroup = getLinkedGroupCabanas(c);
   const groupTotalLKR = linkedGroup.length > 1
-    ? linkedGroup.reduce((s, rc) => s + getCabanaNetDueLKR(rc), 0)
+    ? Math.max(0, linkedGroup.reduce((s, rc) => {
+        const cs = computeCabanaSummary(rc);
+        return s + cs.subtotalBeforeScLKR + cs.totalScLKR - cs.advLKR;
+      }, 0))
     : grandLKR;
 
   openModal(`
@@ -2204,6 +2275,7 @@ function openCabanaModal(id) {
         <h3 class="font-bold text-lg">${esc(c.name)} — ${esc(g.name)}</h3>
         <p class="text-xs text-slate-500">${esc(g.country || '')} • ${esc(g.passport || '')} • ${esc(g.phone || '')}</p>
         <div class="flex flex-wrap gap-1.5 mt-1.5">
+          <span class="text-[11px] bg-slate-900 text-amber-300 px-2.5 py-0.5 rounded-full font-bold">📅 In: ${esc(stay.checkIn)} → Out: ${esc(stay.checkOut)} (${nightsNum}N)</span>
           <span class="text-[11px] bg-teal-100 text-teal-800 px-2 py-0.5 rounded-full font-bold">${esc(g.partyType)} (${g.pax} pax)</span>
           <span class="text-[11px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold">Plan: ${esc(g.mealPlan)}</span>
           <span class="text-[11px] bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full font-bold">${esc(g.billingPref)}</span>
@@ -2423,6 +2495,7 @@ function openEditCabanaStayModal(cabanaId) {
   const c = state.cabanas.find(x => x.id === cabanaId);
   if (!c || !c.guest) return;
   const g = c.guest;
+  const stay = getGuestStayDates(g);
   resetPendingIdDocs(g);
   openModal(`
     <div class="flex justify-between items-center mb-3">
@@ -2466,8 +2539,22 @@ function openEditCabanaStayModal(cabanaId) {
           </select>
         </div>
         <div>
-          <label class="text-xs font-bold text-slate-500">Check-In Date</label>
-          <input type="date" name="checkInDate" value="${esc(g.checkInDate || todayISO())}" class="w-full border rounded-xl p-2 mt-0.5" />
+          <label class="text-xs font-bold text-slate-500">Billing Preference</label>
+          <select name="billingPref" class="w-full border rounded-xl p-2 mt-0.5">
+            <option value="Single Bill" ${g.billingPref==='Single Bill'?'selected':''}>Single Combined Bill</option>
+            <option value="Combined Single Bill" ${g.billingPref==='Combined Single Bill'?'selected':''}>Combined Single Bill</option>
+            <option value="Separate Bills" ${g.billingPref==='Separate Bills'?'selected':''}>Separate Bills</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 bg-teal-50/70 border border-teal-200 rounded-xl p-2.5">
+        <div>
+          <label for="ed-checkin" class="text-xs font-bold text-teal-800">📅 Check-In Date *</label>
+          <input id="ed-checkin" type="date" name="checkInDate" value="${esc(stay.checkIn)}" required onchange="syncStayDates('ed', 'in')" class="w-full border border-teal-300 bg-white rounded-xl p-2 mt-0.5 font-semibold" />
+        </div>
+        <div>
+          <label for="ed-checkout" class="text-xs font-bold text-teal-800">📅 Check-Out Date *</label>
+          <input id="ed-checkout" type="date" name="checkOutDate" value="${esc(stay.checkOut)}" min="${addDaysISO(stay.checkIn, 1)}" required onchange="syncStayDates('ed', 'out')" class="w-full border border-teal-300 bg-white rounded-xl p-2 mt-0.5 font-semibold" />
         </div>
       </div>
       <div class="grid grid-cols-3 gap-2">
@@ -2484,8 +2571,8 @@ function openEditCabanaStayModal(cabanaId) {
           </select>
         </div>
         <div>
-          <label class="text-xs font-bold text-slate-500">Nights</label>
-          <input type="number" name="nights" value="${g.nights}" min="1" required class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
+          <label for="ed-nights" class="text-xs font-bold text-slate-500">Nights</label>
+          <input id="ed-nights" type="number" name="nights" value="${stay.nights}" min="1" required oninput="syncStayDates('ed', 'nights')" class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
         </div>
       </div>
       <div>
@@ -2512,10 +2599,13 @@ function submitEditCabanaStay(e, cabanaId) {
   c.guest.partyType = fd.get("partyType");
   c.guest.pax = Number(fd.get("pax")) || 1;
   c.guest.mealPlan = fd.get("mealPlan");
-  c.guest.checkInDate = fd.get("checkInDate") || todayISO();
+  if (fd.get("billingPref")) c.guest.billingPref = fd.get("billingPref");
+  const stayDates = resolveStayDates(fd.get("checkInDate"), fd.get("checkOutDate"), fd.get("nights"));
+  c.guest.checkInDate = stayDates.checkInDate;
+  c.guest.checkOutDate = stayDates.checkOutDate;
   c.guest.rate = Number(fd.get("rate")) || 0;
   c.guest.currency = fd.get("currency");
-  c.guest.nights = Math.max(1, Number(fd.get("nights")) || 1);
+  c.guest.nights = stayDates.nights;
   c.guest.advancePaidLKR = Math.max(0, Number(fd.get("advancePaidLKR")) || 0);
   c.guest.passportDoc = pendingIdDocs.passport ? { ...pendingIdDocs.passport } : null;
   c.guest.nicFrontDoc = pendingIdDocs.nicFront ? { ...pendingIdDocs.nicFront } : null;
@@ -2641,6 +2731,7 @@ function submitCheckIn(e, id) {
   e.preventDefault();
   const fd = new FormData(e.target);
   const c = state.cabanas.find(x => x.id === id);
+  const stayDates = resolveStayDates(fd.get("checkInDate"), fd.get("checkOutDate"), fd.get("nights"));
   c.status = "occupied";
   c.folio = [];
   c.guest = {
@@ -2654,8 +2745,9 @@ function submitCheckIn(e, id) {
     mealPlan: fd.get("mealPlan"),
     rate: Number(fd.get("rate")) || 0,
     currency: fd.get("currency"),
-    nights: Number(fd.get("nights")) || 1,
-    checkInDate: todayISO(),
+    nights: stayDates.nights,
+    checkInDate: stayDates.checkInDate,
+    checkOutDate: stayDates.checkOutDate,
     advancePaidLKR: Math.max(0, Math.round(Number(fd.get("advancePaidLKR")) || 0)),
     passportDoc: pendingIdDocs.passport ? { ...pendingIdDocs.passport } : null,
     nicFrontDoc: pendingIdDocs.nicFront ? { ...pendingIdDocs.nicFront } : null,
@@ -2810,12 +2902,13 @@ function updateCabanaServiceCharge(cabanaId) {
 function checkoutCabana(id) {
   const c = state.cabanas.find(x => x.id === id);
   const g = c.guest;
+  const stay = getGuestStayDates(g);
   const curr = document.getElementById("co-curr").value;
   const pay = document.getElementById("co-pay").value;
   const calc = computeCabanaSummary(c);
 
   const items = [
-    { name: `${c.name} Stay (${g.nights}N × ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`, itemType: "room", isFood: false, qty: 1, totalLKR: calc.roomTotalLKR, included: false },
+    { name: `${c.name} Stay (${g.nights}N • ${stay.checkIn} → ${stay.checkOut} • ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`, itemType: "room", isFood: false, qty: 1, totalLKR: calc.roomTotalLKR, included: false },
     ...calc.regularFolio.map(f => ({ name: f.desc + (f.guestNote ? ` (${f.guestNote})` : ""), isFood: isFolioFood(f), isLaundry: isFolioLaundry(f), category: f.category || "", qty: f.qty || 1, totalLKR: Number(f.totalLKR) || 0, included: !!f.included }))
   ];
 
@@ -2832,6 +2925,8 @@ function checkoutCabana(id) {
     customerName: g.name,
     customerPhone: g.phone || "",
     cabanaName: c.name,
+    checkInDate: stay.checkIn,
+    checkOutDate: stay.checkOut,
     partyType: `${g.partyType} (${g.pax} pax)`,
     billingPref: g.billingPref,
     items,
@@ -2882,6 +2977,7 @@ function openAddCombineRoomModal(primaryCabanaId, fromCombineBillBtn = false) {
   const primary = state.cabanas.find(c => c.id === primaryCabanaId);
   if (!primary || !primary.guest) return;
   const g = primary.guest;
+  const pStay = getGuestStayDates(g);
   const availCabs = state.cabanas.filter(c => c.status === "available");
   const otherOcc = state.cabanas.filter(c => c.status === "occupied" && c.guest && c.id !== primary.id);
   const linkedIds = new Set(getLinkedGroupCabanas(primary).map(x => x.id));
@@ -2934,6 +3030,17 @@ function openAddCombineRoomModal(primaryCabanaId, fromCombineBillBtn = false) {
         </div>
       </div>
 
+      <div class="grid grid-cols-2 gap-2 bg-teal-50/70 border border-teal-200 rounded-xl p-2">
+        <div>
+          <label for="ac-checkin" class="font-bold text-teal-800">📅 Check-In Date</label>
+          <input id="ac-checkin" required type="date" name="checkInDate" value="${esc(pStay.checkIn)}" onchange="syncStayDates('ac', 'in')" class="w-full border border-teal-300 bg-white rounded-xl p-1.5 mt-0.5 font-semibold" />
+        </div>
+        <div>
+          <label for="ac-checkout" class="font-bold text-teal-800">📅 Check-Out Date</label>
+          <input id="ac-checkout" required type="date" name="checkOutDate" value="${esc(pStay.checkOut)}" min="${addDaysISO(pStay.checkIn, 1)}" onchange="syncStayDates('ac', 'out')" class="w-full border border-teal-300 bg-white rounded-xl p-1.5 mt-0.5 font-semibold" />
+        </div>
+      </div>
+
       <div class="grid grid-cols-3 gap-2">
         <div>
           <label class="font-bold text-slate-500">Rate / Night</label>
@@ -2948,8 +3055,8 @@ function openAddCombineRoomModal(primaryCabanaId, fromCombineBillBtn = false) {
           </select>
         </div>
         <div>
-          <label class="font-bold text-slate-500">Nights</label>
-          <input required type="number" min="1" name="nights" value="${g.nights}" class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
+          <label for="ac-nights" class="font-bold text-slate-500">Nights</label>
+          <input id="ac-nights" required type="number" min="1" name="nights" value="${pStay.nights}" oninput="syncStayDates('ac', 'nights')" class="w-full border rounded-xl p-2 mt-0.5 font-bold" />
         </div>
       </div>
 
@@ -3038,8 +3145,10 @@ function submitAddCombineRoom(e, primaryId) {
       mealPlan: fd.get("mealPlan") || g.mealPlan || "RO",
       rate: Number(fd.get("rate")) || 0,
       currency: fd.get("currency") || g.currency || "USD",
-      nights: Math.max(1, Number(fd.get("nights")) || 1),
-      checkInDate: g.checkInDate || todayISO(),
+      ...(() => {
+        const sd = resolveStayDates(fd.get("checkInDate") || g.checkInDate, fd.get("checkOutDate") || g.checkOutDate, fd.get("nights"));
+        return { nights: sd.nights, checkInDate: sd.checkInDate, checkOutDate: sd.checkOutDate };
+      })(),
       advancePaidLKR: 0,
       groupId: gid
     };
@@ -3105,6 +3214,16 @@ function openMultiCheckInModal() {
           </select>
         </div>
       </div>
+      <div class="grid grid-cols-2 gap-2 bg-teal-50/70 border border-teal-200 rounded-xl p-2.5">
+        <div>
+          <label for="mc-checkin" class="text-xs font-bold text-teal-800">📅 Check-In Date *</label>
+          <input id="mc-checkin" type="date" name="checkInDate" value="${todayISO()}" required onchange="syncStayDates('mc', 'in')" class="w-full border border-teal-300 bg-white rounded-xl p-2 mt-0.5 font-semibold" />
+        </div>
+        <div>
+          <label for="mc-checkout" class="text-xs font-bold text-teal-800">📅 Check-Out Date *</label>
+          <input id="mc-checkout" type="date" name="checkOutDate" value="${addDaysISO(todayISO(), 1)}" min="${addDaysISO(todayISO(), 1)}" required onchange="syncStayDates('mc', 'out')" class="w-full border border-teal-300 bg-white rounded-xl p-2 mt-0.5 font-semibold" />
+        </div>
+      </div>
       <div class="grid grid-cols-3 gap-2">
         <div>
           <label class="text-xs font-bold text-slate-500">Rate / Room / Night</label>
@@ -3119,8 +3238,8 @@ function openMultiCheckInModal() {
           </select>
         </div>
         <div>
-          <label class="text-xs font-bold text-slate-500">Nights</label>
-          <input type="number" name="nights" value="1" min="1" required class="w-full border rounded-xl p-2" />
+          <label for="mc-nights" class="text-xs font-bold text-slate-500">Nights</label>
+          <input id="mc-nights" type="number" name="nights" value="1" min="1" required oninput="syncStayDates('mc', 'nights')" class="w-full border rounded-xl p-2 font-bold" />
         </div>
       </div>
       <div>
@@ -3143,7 +3262,7 @@ function submitMultiCheckIn(e) {
     return toast("⚠️ Please select at least 1 cabana!");
   }
   const groupId = "grp_" + Date.now();
-  const checkInDate = todayISO();
+  const stayDates = resolveStayDates(fd.get("checkInDate"), fd.get("checkOutDate"), fd.get("nights"));
   const multiAdvLKR = Math.max(0, Math.round(Number(fd.get("advancePaidLKR")) || 0));
   let multiAdvAssigned = false;
   selectedIds.forEach(id => {
@@ -3164,8 +3283,9 @@ function submitMultiCheckIn(e) {
       mealPlan: fd.get("mealPlan"),
       rate: Number(fd.get("rate")) || 0,
       currency: fd.get("currency"),
-      nights: Number(fd.get("nights")) || 1,
-      checkInDate,
+      nights: stayDates.nights,
+      checkInDate: stayDates.checkInDate,
+      checkOutDate: stayDates.checkOutDate,
       advancePaidLKR: roomAdv,
       groupId,
       passportDoc: pendingIdDocs.passport ? { ...pendingIdDocs.passport } : null,
@@ -3389,9 +3509,14 @@ function confirmGroupCheckout() {
   let roomAndFoodTotalLKR = 0;
   let existingScLKR = 0;
   let advanceDeductedLKR = 0;
+  const grpInDates = [];
+  const grpOutDates = [];
 
   selected.forEach(c => {
     const g = c.guest;
+    const stay = getGuestStayDates(g);
+    grpInDates.push(stay.checkIn);
+    grpOutDates.push(stay.checkOut);
     const calc = computeCabanaSummary(c);
     totalPax += Number(g.pax) || 1;
     foodOnlyTotalLKR += Math.max(0, calc.foodFolioLKR);
@@ -3400,7 +3525,7 @@ function confirmGroupCheckout() {
     advanceDeductedLKR += Math.max(0, Math.round(calc.advLKR || 0));
 
     items.push({
-      name: `${c.name} Stay (${g.nights}N × ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`,
+      name: `${c.name} Stay (${g.nights}N • ${stay.checkIn} → ${stay.checkOut} • ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`,
       itemType: "room",
       isFood: false,
       qty: 1,
@@ -3434,6 +3559,8 @@ function confirmGroupCheckout() {
     customerName: payerName,
     customerPhone: payerPhone,
     cabanaName: cabanaNames,
+    checkInDate: grpInDates.sort()[0] || "",
+    checkOutDate: grpOutDates.sort().slice(-1)[0] || "",
     partyType: `Group (${totalPax} pax)`,
     billingPref: selected.length > 1 ? `Combined Single Bill (${selected.length} Rooms)` : (selected[0].guest.billingPref || "Single Bill"),
     items,
@@ -3500,12 +3627,13 @@ function getCabanaDateStatus(c, dt) {
   }
 
   if (c.status === "occupied" && c.guest) {
-    const gStart = c.guest.checkInDate || today;
-    const gEnd = addDaysISO(gStart, Math.max(1, Number(c.guest.nights) || 1));
+    const stay = getGuestStayDates(c.guest);
+    const gStart = stay.checkIn;
+    const gEnd = stay.checkOut;
     if ((dt >= gStart && dt < gEnd) || dt === today) {
       status = "in";
       label = "In";
-      title = `In-House: ${c.guest.name} (${c.guest.nights}N from ${gStart})`;
+      title = `In-House: ${c.guest.name} (${gStart} → ${gEnd} • ${stay.nights}N)`;
     }
   }
 
@@ -3998,8 +4126,9 @@ function submitAdvanceBooking(e) {
   for (const cabanaId of cabanaIds) {
     const cab = state.cabanas.find(c => c.id === cabanaId);
     if (cab && cab.status === "occupied" && cab.guest) {
-      const gStart = cab.guest.checkInDate || todayISO();
-      const gEnd = addDaysISO(gStart, Math.max(1, Number(cab.guest.nights) || 1));
+      const stay = getGuestStayDates(cab.guest);
+      const gStart = stay.checkIn;
+      const gEnd = stay.checkOut;
       if (isRangeOverlap(checkIn, checkOut, gStart, gEnd)) {
         return toast(`⚠️ ${cab.name} is occupied by ${cab.guest.name} until ${gEnd}!`);
       }
@@ -4081,8 +4210,10 @@ function convertBookingToCheckIn(bkId) {
     mealPlan: bk.mealPlan,
     rate: bk.rate,
     currency: bk.currency,
-    nights: bk.nights,
-    checkInDate: todayISO(),
+    ...(() => {
+      const sd = resolveStayDates(bk.checkIn || todayISO(), bk.checkOut, bk.nights);
+      return { nights: sd.nights, checkInDate: sd.checkInDate, checkOutDate: sd.checkOutDate };
+    })(),
     advancePaidLKR: bk.advancePaidLKR || 0,
     groupId: bk.groupId || ""
   };
@@ -4533,11 +4664,12 @@ function getReceiptInvoiceById(invId) {
 
 function buildCabanaDraftInvoice(c) {
   const g = c.guest;
+  const stay = getGuestStayDates(g);
   const curr = document.getElementById("co-curr")?.value || g.currency || "LKR";
   const pay = document.getElementById("co-pay")?.value || "Cash";
   const calc = computeCabanaSummary(c);
   const items = [
-    { name: `${c.name} Stay (${g.nights}N × ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`, itemType: "room", isFood: false, qty: 1, totalLKR: calc.roomTotalLKR, included: false },
+    { name: `${c.name} Stay (${g.nights}N • ${stay.checkIn} → ${stay.checkOut} • ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`, itemType: "room", isFood: false, qty: 1, totalLKR: calc.roomTotalLKR, included: false },
     ...calc.regularFolio.map(f => ({ name: f.desc + (f.guestNote ? ` (${f.guestNote})` : ""), isFood: isFolioFood(f), isLaundry: isFolioLaundry(f), category: f.category || "", qty: f.qty || 1, totalLKR: Number(f.totalLKR) || 0, included: !!f.included }))
   ];
   const subtotalLKR = Math.max(0, items.reduce((s, x) => s + x.totalLKR, 0));
@@ -4559,6 +4691,8 @@ function buildCabanaDraftInvoice(c) {
     customerName: g.name,
     customerPhone: g.phone || "",
     cabanaName: c.name,
+    checkInDate: stay.checkIn,
+    checkOutDate: stay.checkOut,
     partyType: `${g.partyType} (${g.pax} pax)`,
     billingPref: g.billingPref || "Single Bill",
     items,
@@ -4602,9 +4736,14 @@ function buildGroupDraftInvoice() {
   let roomAndFoodTotalLKR = 0;
   let existingScLKR = 0;
   let advanceDeductedLKR = 0;
+  const grpInDates = [];
+  const grpOutDates = [];
 
   selected.forEach(c => {
     const g = c.guest;
+    const stay = getGuestStayDates(g);
+    grpInDates.push(stay.checkIn);
+    grpOutDates.push(stay.checkOut);
     const calc = computeCabanaSummary(c);
     totalPax += Number(g.pax) || 1;
     foodOnlyTotalLKR += Math.max(0, calc.foodFolioLKR);
@@ -4613,7 +4752,7 @@ function buildGroupDraftInvoice() {
     advanceDeductedLKR += Math.max(0, Math.round(calc.advLKR || 0));
 
     items.push({
-      name: `${c.name} Stay (${g.nights}N × ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`,
+      name: `${c.name} Stay (${g.nights}N • ${stay.checkIn} → ${stay.checkOut} • ${fmtMoney(g.rate, g.currency)} • ${g.mealPlan})`,
       itemType: "room",
       isFood: false,
       qty: 1,
@@ -4654,6 +4793,8 @@ function buildGroupDraftInvoice() {
     customerName: payerName,
     customerPhone: payerPhone,
     cabanaName: cabanaNames,
+    checkInDate: grpInDates.sort()[0] || "",
+    checkOutDate: grpOutDates.sort().slice(-1)[0] || "",
     partyType: `Group (${totalPax} pax)`,
     billingPref: selected.length > 1 ? `Combined Summary (${selected.length} Rooms)` : (selected[0].guest.billingPref || "Single Bill"),
     items,
@@ -4707,6 +4848,7 @@ function buildSummaryReceiptHTML(inv) {
           <div class="text-[10px] uppercase tracking-widest text-amber-400 font-bold">Guest</div>
           <div class="text-xl font-black leading-tight truncate">${esc(inv.customerName || "Guest")}</div>
           <div class="text-[11px] text-slate-300 truncate mt-0.5">${esc(inv.cabanaName || "")}${inv.billingPref ? ` • ${esc(inv.billingPref)}` : ""}</div>
+          ${inv.checkInDate && inv.checkOutDate ? `<div class="text-[10px] text-amber-300 font-semibold mt-0.5">📅 In: ${esc(inv.checkInDate)} → Out: ${esc(inv.checkOutDate)}</div>` : ""}
         </div>
         <div class="text-right shrink-0 space-y-1">
           ${statusPill}
@@ -4832,8 +4974,9 @@ function renderSummaryReceiptToCanvas(inv) {
 
   ctx.fillStyle = "#cbd5e1";
   ctx.font = `500 22px ${fontBase}`;
-  const unitTxt = `${inv.cabanaName || ""}${inv.billingPref ? "  •  " + inv.billingPref : ""}`;
-  ctx.fillText(unitTxt.length > 42 ? unitTxt.slice(0, 41) + "…" : unitTxt, padX, y + 130);
+  const staySuffix = inv.checkInDate && inv.checkOutDate ? `  •  ${inv.checkInDate} → ${inv.checkOutDate}` : "";
+  const unitTxt = `${inv.cabanaName || ""}${staySuffix || (inv.billingPref ? "  •  " + inv.billingPref : "")}`;
+  ctx.fillText(unitTxt.length > 48 ? unitTxt.slice(0, 47) + "…" : unitTxt, padX, y + 130);
 
   ctx.textAlign = "right";
   const badgeText = sm.isProforma ? "SUMMARY" : `PAID • ${String(inv.paymentMethod || "").toUpperCase()}`;
@@ -4970,6 +5113,7 @@ function buildSummaryWhatsAppText(inv) {
     `Final Bill Summary${sm.isProforma ? '' : ` • *${inv.billNo}*`}`,
     `Date: ${inv.date}`,
     `*Guest: ${inv.customerName}*`,
+    ...(inv.checkInDate && inv.checkOutDate ? [`Check-In: ${inv.checkInDate} → Check-Out: ${inv.checkOutDate}`] : []),
     `-------------------------`,
     ...sm.rows.map(row => `${row.label}: ${fmt(row.amountLKR)}`),
     ...(sm.serviceChargeLKR > 0 ? [`${sm.serviceChargeLabel}: ${fmt(sm.serviceChargeLKR)}`] : []),
@@ -5042,7 +5186,8 @@ function renderReceiptToCanvas(inv) {
   const leftRows = [
     { label: "Bill No: ", value: inv.billNo || "" },
     { label: "Guest: ", value: inv.customerName || "" },
-    { label: "Unit: ", value: unitText }
+    { label: "Unit: ", value: unitText },
+    ...(inv.checkInDate && inv.checkOutDate ? [{ label: "Stay: ", value: `${inv.checkInDate} → ${inv.checkOutDate}` }] : [])
   ];
   const rightRows = [
     { label: "Date: ", value: inv.date || "" },
@@ -5492,6 +5637,7 @@ function buildWhatsAppBillURL(inv, customPhone = "", mode = "detailed") {
     `Receipt: *${inv.billNo}*`,
     `Date: ${inv.date} ${inv.time}`,
     `Guest: ${inv.customerName} (${inv.cabanaName})`,
+    ...(inv.checkInDate && inv.checkOutDate ? [`Stay: ${inv.checkInDate} → ${inv.checkOutDate}`] : []),
     `-------------------------`,
     ...bodyLines,
     ...(inv.serviceChargeLKR > 0 ? [
@@ -5607,6 +5753,7 @@ function showReceiptModal(invId, billMode = "detailed", preserveDraft = false) {
         <div><strong>Bill No:</strong> <span class="font-mono">${esc(i.billNo)}</span></div>
         <div><strong>Guest:</strong> ${esc(i.customerName)}</div>
         <div><strong>Unit:</strong> ${esc(i.cabanaName)} (${esc(i.billingPref)})</div>
+        ${i.checkInDate && i.checkOutDate ? `<div><strong>Stay:</strong> ${esc(i.checkInDate)} → ${esc(i.checkOutDate)}</div>` : ''}
       </div>
       <div class="text-right">
         <div><strong>Date:</strong> ${esc(i.date)}</div>
