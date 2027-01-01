@@ -28,22 +28,62 @@
     .tab-idle { color: #cbd5e1; }
     .tab-idle:hover { background: #1e293b; color: #ffffff; }
     @media print {
-      body { background: #ffffff !important; margin: 0 !important; }
+      html, body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-font-smoothing: none !important;
+      }
       body > *:not(#print-area) { display: none !important; }
       #print-area {
         display: block !important;
         position: static !important;
         width: 100% !important;
+        max-width: 100% !important;
         background: #ffffff !important;
-        color: #0f172a !important;
-        padding: 14px !important;
+        color: #000000 !important;
+        padding: 4px 6px !important;
+        font-family: Arial, Helvetica, "Segoe UI", sans-serif !important;
+        font-size: 12px !important;
+        line-height: 1.35 !important;
       }
       #print-area * {
         visibility: visible !important;
+        color: #000000 !important;
+        background-color: transparent !important;
+        background-image: none !important;
+        opacity: 1 !important;
+        text-shadow: none !important;
+        box-shadow: none !important;
+        border-color: #000000 !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }
-      @page { margin: 10mm; }
+      #print-area p, #print-area td, #print-area span, #print-area div {
+        font-weight: 600 !important;
+      }
+      #print-area h1, #print-area h2, #print-area h3, #print-area th, #print-area strong,
+      #print-area .font-bold, #print-area .font-extrabold, #print-area .font-black {
+        font-weight: 800 !important;
+      }
+      #print-area .text-\[10px\], #print-area .text-\[11px\], #print-area .text-xs {
+        font-size: 11.5px !important;
+      }
+      #print-area .h-2 {
+        height: 2px !important;
+        background-color: #000000 !important;
+      }
+      #print-area .bg-slate-900 {
+        border: 2px solid #000000 !important;
+      }
+      #print-area table {
+        border-collapse: collapse !important;
+      }
+      #print-area tr.border-t, #print-area tr.border-t-2, #print-area tr.border-b {
+        border-color: #000000 !important;
+      }
+      @page { margin: 3mm 4mm; }
     }
   </style>
 </head>
@@ -399,6 +439,14 @@
                   <div id="pos-total-lkr" class="text-[10px] text-slate-300">Rs. 0</div>
                 </div>
               </div>
+            </div>
+
+            <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label for="pos-cash-given" id="pos-cash-given-lbl" class="font-bold text-slate-800">💵 Cash Received (LKR)</label>
+                <input id="pos-cash-given" type="number" min="0" step="any" placeholder="0" oninput="renderCart()" class="w-32 border border-emerald-300 bg-white rounded-lg px-2 py-1 text-right font-black text-sm text-slate-900" />
+              </div>
+              <div id="pos-change-box" class="text-[11px] text-slate-500 text-right">Type cash received (e.g. 6000) to see balance</div>
             </div>
 
             <div class="grid grid-cols-2 gap-2 pt-1">
@@ -1066,6 +1114,40 @@ function fmtMoney(amount, curr = "LKR") {
   if (curr === "USD") return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (curr === "EUR") return `€${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   return `Rs. ${Math.round(n).toLocaleString("en-US")}`;
+}
+
+function calcCashChange(totalInCurr, givenRaw, curr = "LKR") {
+  const isLkr = curr === "LKR";
+  const tot = isLkr ? Math.round(Number(totalInCurr) || 0) : +(Number(totalInCurr) || 0).toFixed(2);
+  const rawStr = String(givenRaw ?? "").trim();
+  const givenNum = Number(rawStr);
+  if (!rawStr || isNaN(givenNum) || givenNum <= 0) {
+    return { hasInput: false, given: 0, total: tot, change: 0, short: 0 };
+  }
+  const given = isLkr ? Math.round(givenNum) : +givenNum.toFixed(2);
+  const diff = isLkr ? Math.round(given - tot) : +(given - tot).toFixed(2);
+  if (diff >= 0) {
+    return { hasInput: true, given, total: tot, change: diff, short: 0 };
+  }
+  return { hasInput: true, given, total: tot, change: 0, short: Math.abs(diff) };
+}
+
+function renderCashChangeDisplay(boxEl, totalInCurr, givenRaw, curr = "LKR") {
+  if (!boxEl) return;
+  const info = calcCashChange(totalInCurr, givenRaw, curr);
+  if (!info.hasInput) {
+    boxEl.className = "text-[11px] text-slate-500 text-right";
+    boxEl.innerHTML = `Type cash received (e.g. 6000) to see balance`;
+    return;
+  }
+  if (info.short > 0) {
+    boxEl.className = "flex justify-between items-center bg-rose-50 border border-rose-300 text-rose-800 rounded-lg px-2.5 py-1.5 text-xs font-extrabold";
+    boxEl.innerHTML = `<span>⚠️ Short / Still Due</span><span class="font-mono text-sm">${fmtMoney(info.short, curr)}</span>`;
+  } else {
+    const lkrNote = curr !== "LKR" ? ` <span class="text-[10px] font-semibold text-emerald-700">(≈ ${fmtMoney(toLKR(info.change, curr))})</span>` : "";
+    boxEl.className = "flex justify-between items-center bg-emerald-100 border border-emerald-400 text-emerald-950 rounded-lg px-2.5 py-1.5 text-xs font-extrabold";
+    boxEl.innerHTML = `<span>🔄 Balance / Change</span><span class="font-mono text-base">${fmtMoney(info.change, curr)}${lkrNote}</span>`;
+  }
 }
 
 function toast(msg) {
@@ -2385,7 +2467,7 @@ function openCabanaModal(id) {
       <button type="button" onclick="fetchLiveExchangeRates(true, false).then(() => openCabanaModal(${c.id}))" class="text-teal-700 hover:text-teal-900 font-extrabold">↻ Update</button>
     </div>
 
-    <div class="grid grid-cols-2 gap-2 text-xs mb-4">
+    <div class="grid grid-cols-2 gap-2 text-xs mb-2.5">
       <div>
         <label class="font-bold text-slate-500">Checkout Currency</label>
         <select id="co-curr" onchange="updateCabanaBalancePreview(${c.id})" class="w-full border rounded-xl p-2 font-bold">
@@ -2402,6 +2484,14 @@ function openCabanaModal(id) {
           <option value="Bank Transfer">🏦 Bank Transfer</option>
         </select>
       </div>
+    </div>
+
+    <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5 text-xs mb-3.5 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <label for="co-cash-given" id="co-cash-given-lbl" class="font-bold text-slate-800">💵 Cash Received (${esc(g.currency || 'LKR')})</label>
+        <input id="co-cash-given" type="number" min="0" step="any" placeholder="0" oninput="updateCabanaBalancePreview(${c.id})" class="w-32 border border-emerald-300 bg-white rounded-lg px-2 py-1 text-right font-black text-sm text-slate-900" />
+      </div>
+      <div id="co-change-display" class="text-[11px] text-slate-500 text-right">Type cash received (e.g. 6000) to see balance</div>
     </div>
 
     <div class="flex flex-wrap justify-between gap-2">
@@ -2444,6 +2534,14 @@ function updateCabanaBalancePreview(cabanaId) {
   } else {
     el.textContent = `${fmtMoney(grandLKR)} / ${fmtMoney(fromLKR(grandLKR, curr), curr)}`;
   }
+  const cgLbl = document.getElementById("co-cash-given-lbl");
+  if (cgLbl) cgLbl.textContent = `💵 Cash Received (${curr})`;
+  renderCashChangeDisplay(
+    document.getElementById("co-change-display"),
+    fromLKR(grandLKR, curr),
+    document.getElementById("co-cash-given")?.value,
+    curr
+  );
 }
 
 function cancelCabanaCheckIn(id) {
@@ -2920,6 +3018,7 @@ function checkoutCabana(id) {
   const grossTotalLKR = Math.max(0, subtotalLKR + serviceChargeLKR);
   const advanceDeductedLKR = Math.max(0, Math.round(calc.advLKR || 0));
   const totalLKR = Math.max(0, grossTotalLKR - advanceDeductedLKR);
+  const cashInfo = calcCashChange(fromLKR(totalLKR, curr), document.getElementById("co-cash-given")?.value, curr);
 
   const inv = createInvoice({
     customerName: g.name,
@@ -2934,6 +3033,7 @@ function checkoutCabana(id) {
     serviceChargeLKR,
     serviceChargeLabel,
     ...(advanceDeductedLKR > 0 ? { grossTotalLKR, advanceDeductedLKR } : {}),
+    ...(cashInfo.hasInput ? { cashReceivedInCurrency: cashInfo.given, changeDueInCurrency: cashInfo.change } : {}),
     totalLKR,
     currency: curr,
     paymentMethod: pay
@@ -3401,7 +3501,15 @@ function openGroupCheckoutModal(primaryCabanaId = null) {
       </div>
     </div>
 
-    <div id="grp-preview-box" class="bg-slate-900 text-white rounded-xl p-3 text-xs space-y-1.5 mb-4"></div>
+    <div id="grp-preview-box" class="bg-slate-900 text-white rounded-xl p-3 text-xs space-y-1.5 mb-3"></div>
+
+    <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5 text-xs mb-4 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <label for="grp-cash-given" id="grp-cash-given-lbl" class="font-bold text-slate-800">💵 Cash Received (${esc(defCurr)})</label>
+        <input id="grp-cash-given" type="number" min="0" step="any" placeholder="0" oninput="updateGroupCheckoutPreview()" class="w-32 border border-emerald-300 bg-white rounded-lg px-2 py-1 text-right font-black text-sm text-slate-900" />
+      </div>
+      <div id="grp-change-display" class="text-[11px] text-slate-500 text-right">Type cash received (e.g. 6000) to see balance</div>
+    </div>
 
     <div class="flex flex-wrap justify-between items-center gap-2">
       <button type="button" onclick="openGroupSummaryPreview()" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-extrabold">✨ Summary Preview</button>
@@ -3488,6 +3596,15 @@ function updateGroupCheckoutPreview() {
       </div>
     </div>
   `;
+
+  const grpCgLbl = document.getElementById("grp-cash-given-lbl");
+  if (grpCgLbl) grpCgLbl.textContent = `💵 Cash Received (${curr})`;
+  renderCashChangeDisplay(
+    document.getElementById("grp-change-display"),
+    fromLKR(grandLKR, curr),
+    document.getElementById("grp-cash-given")?.value,
+    curr
+  );
 }
 
 function confirmGroupCheckout() {
@@ -3554,6 +3671,7 @@ function confirmGroupCheckout() {
   const grossTotalLKR = Math.max(0, subtotalLKR + serviceChargeLKR);
   const totalLKR = Math.max(0, grossTotalLKR - advanceDeductedLKR);
   const cabanaNames = selected.map(c => c.name).join(", ");
+  const cashInfo = calcCashChange(fromLKR(totalLKR, curr), document.getElementById("grp-cash-given")?.value, curr);
 
   const inv = createInvoice({
     customerName: payerName,
@@ -3568,6 +3686,7 @@ function confirmGroupCheckout() {
     serviceChargeLKR,
     serviceChargeLabel,
     ...(advanceDeductedLKR > 0 ? { grossTotalLKR, advanceDeductedLKR } : {}),
+    ...(cashInfo.hasInput ? { cashReceivedInCurrency: cashInfo.given, changeDueInCurrency: cashInfo.change } : {}),
     totalLKR,
     currency: curr,
     paymentMethod: pay
@@ -4333,9 +4452,19 @@ function renderCart() {
       advRow.innerHTML = "";
     }
   }
+  const totInCurr = fromLKR(totLKR, curr);
   document.getElementById("pos-sc-val").textContent = fmtMoney(scLKR);
-  document.getElementById("pos-total-curr").textContent = fmtMoney(fromLKR(totLKR, curr), curr);
+  document.getElementById("pos-total-curr").textContent = fmtMoney(totInCurr, curr);
   document.getElementById("pos-total-lkr").textContent = fmtMoney(totLKR, "LKR");
+
+  const cgLbl = document.getElementById("pos-cash-given-lbl");
+  if (cgLbl) cgLbl.textContent = `💵 Cash Received (${curr})`;
+  renderCashChangeDisplay(
+    document.getElementById("pos-change-box"),
+    totInCurr,
+    document.getElementById("pos-cash-given")?.value,
+    curr
+  );
 }
 
 function postToCabana() {
@@ -4384,6 +4513,8 @@ function postToCabana() {
   document.getElementById("pos-sc-toggle").checked = false;
   const posAdvEl = document.getElementById("pos-advance-lkr");
   if (posAdvEl) posAdvEl.value = "";
+  const posCgEl = document.getElementById("pos-cash-given");
+  if (posCgEl) posCgEl.value = "";
   saveState();
   toast(`✅ Added to ${cab.name} Bill${scOn ? ' (with 10% Service Charge)' : ''}${posAdvLKR > 0 ? ` • Adv -${fmtMoney(posAdvLKR)}` : ''}!`);
 }
@@ -4410,6 +4541,7 @@ function payPosNow() {
   const grossTotalLKR = subtotalLKR + serviceChargeLKR;
   const advanceDeductedLKR = Math.max(0, Math.round(Number(document.getElementById("pos-advance-lkr")?.value) || 0));
   const totalLKR = Math.max(0, grossTotalLKR - advanceDeductedLKR);
+  const cashInfo = calcCashChange(fromLKR(totalLKR, curr), document.getElementById("pos-cash-given")?.value, curr);
 
   const inv = createInvoice({
     customerName: note || (cab ? cab.guest.name : "Walk-In Guest"),
@@ -4422,6 +4554,7 @@ function payPosNow() {
     serviceChargeLKR,
     serviceChargeLabel: "Service Charge (10% on Food)",
     ...(advanceDeductedLKR > 0 ? { grossTotalLKR, advanceDeductedLKR } : {}),
+    ...(cashInfo.hasInput ? { cashReceivedInCurrency: cashInfo.given, changeDueInCurrency: cashInfo.change } : {}),
     totalLKR,
     currency: curr,
     paymentMethod: pay
@@ -4432,6 +4565,8 @@ function payPosNow() {
   document.getElementById("pos-sc-toggle").checked = false;
   const posAdvEl = document.getElementById("pos-advance-lkr");
   if (posAdvEl) posAdvEl.value = "";
+  const posCgEl = document.getElementById("pos-cash-given");
+  if (posCgEl) posCgEl.value = "";
   saveState();
   showReceiptModal(inv.id);
 }
@@ -4892,6 +5027,12 @@ function buildSummaryReceiptHTML(inv) {
           </div>
           <div class="text-xl font-black text-amber-400 font-mono whitespace-nowrap">${fmt(sm.netTotalLKR)}</div>
         </div>
+        ${Number(inv.cashReceivedInCurrency) > 0 ? `
+          <div class="mt-2 pt-2 border-t border-dashed border-slate-300 space-y-1 text-xs">
+            <div class="flex justify-between font-semibold text-slate-700"><span>Cash Received</span><span class="font-mono whitespace-nowrap">${fmtMoney(inv.cashReceivedInCurrency, curr)}</span></div>
+            <div class="flex justify-between font-extrabold text-emerald-800"><span>Balance / Change</span><span class="font-mono whitespace-nowrap">${fmtMoney(inv.changeDueInCurrency || 0, curr)}</span></div>
+          </div>
+        ` : ''}
       </div>
 
       <div class="px-4 pb-3 pt-1 text-center text-[10px] text-slate-500">
@@ -4912,6 +5053,7 @@ function renderSummaryReceiptToCanvas(inv) {
 
   const scH = sm.serviceChargeLKR > 0 ? 64 : 0;
   const advH = sm.hasAdvance ? 132 : 0;
+  const cashH = Number(inv.cashReceivedInCurrency) > 0 ? 110 : 0;
   const lkrEqH = curr !== "LKR" ? 34 : 0;
   const rowsH = sm.rows.length * 68;
 
@@ -4924,6 +5066,7 @@ function renderSummaryReceiptToCanvas(inv) {
     + 28
     + advH
     + 122 + lkrEqH
+    + cashH
     + 92;
 
   const canvas = document.createElement("canvas");
@@ -5094,7 +5237,26 @@ function renderSummaryReceiptToCanvas(inv) {
   ctx.font = `900 46px ${fontBase}`;
   ctx.fillText(fmt(sm.netTotalLKR), W - padX - 18, y + 52);
 
-  y += pillH + 40;
+  y += pillH + 34;
+  if (Number(inv.cashReceivedInCurrency) > 0) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#334155";
+    ctx.font = `600 28px ${fontBase}`;
+    ctx.fillText("Cash Received", padX, y + 10);
+    ctx.textAlign = "right";
+    ctx.fillText(fmtMoney(inv.cashReceivedInCurrency, curr), W - padX, y + 10);
+
+    y += 46;
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#047857";
+    ctx.font = `800 30px ${fontBase}`;
+    ctx.fillText("Balance / Change", padX, y + 10);
+    ctx.textAlign = "right";
+    ctx.fillText(fmtMoney(inv.changeDueInCurrency || 0, curr), W - padX, y + 10);
+    y += 58;
+  } else {
+    y += 6;
+  }
   ctx.textAlign = "center";
   ctx.fillStyle = "#64748b";
   ctx.font = `500 23px ${fontBase}`;
@@ -5124,6 +5286,10 @@ function buildSummaryWhatsAppText(inv) {
       `-------------------------`
     ] : []),
     `*${sm.netLabel}: ${fmt(sm.netTotalLKR)}*${sm.isProforma ? '' : ` (${inv.paymentMethod})`}`,
+    ...(Number(inv.cashReceivedInCurrency) > 0 ? [
+      `Cash Received: ${fmtMoney(inv.cashReceivedInCurrency, curr)}`,
+      `*Balance / Change: ${fmtMoney(inv.changeDueInCurrency || 0, curr)}*`
+    ] : []),
     ...(curr !== "LKR" ? [`LKR Equivalent: ${fmtMoney(sm.netTotalLKR)}`] : []),
     ``,
     `Thank you for staying & dining at Sandy Edge Kalpitiya! 🌊`
@@ -5253,6 +5419,7 @@ function renderReceiptToCanvas(inv) {
 
   const scHeight = inv.serviceChargeLKR > 0 ? 116 : 0;
   const advHeight = advInfo.hasAdvance ? 116 : 0;
+  const cashChangeHeight = Number(inv.cashReceivedInCurrency) > 0 ? 104 : 0;
   const lkrEqHeight = inv.currency !== "LKR" ? 40 : 0;
 
   const H = 96
@@ -5269,6 +5436,7 @@ function renderReceiptToCanvas(inv) {
     + advHeight
     + 34
     + 64
+    + cashChangeHeight
     + lkrEqHeight
     + 44
     + 56
@@ -5500,6 +5668,25 @@ function renderReceiptToCanvas(inv) {
   ctx.font = `900 40px ${fontBase}`;
   ctx.fillText(fmtMoney(inv.totalInCurrency, inv.currency), W - padX, y);
 
+  if (Number(inv.cashReceivedInCurrency) > 0) {
+    y += 46;
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#334155";
+    ctx.font = `600 28px ${fontBase}`;
+    ctx.fillText("Cash Received", padX, y);
+    ctx.textAlign = "right";
+    ctx.fillText(fmtMoney(inv.cashReceivedInCurrency, inv.currency), W - padX, y);
+
+    y += 44;
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#047857";
+    ctx.font = `800 30px ${fontBase}`;
+    ctx.fillText("Balance / Change", padX, y);
+    ctx.textAlign = "right";
+    ctx.fillText(fmtMoney(inv.changeDueInCurrency || 0, inv.currency), W - padX, y);
+    y += 14;
+  }
+
   if (inv.currency !== "LKR") {
     y += 38;
     ctx.fillStyle = "#64748b";
@@ -5652,6 +5839,10 @@ function buildWhatsAppBillURL(inv, customPhone = "", mode = "detailed") {
     ] : []),
     `-------------------------`,
     `*${inv.isProforma ? 'BALANCE DUE' : 'TOTAL PAID'}: ${fmtMoney(inv.totalInCurrency, inv.currency)}*${inv.isProforma ? '' : ` (${inv.paymentMethod})`}`,
+    ...(Number(inv.cashReceivedInCurrency) > 0 ? [
+      `Cash Received: ${fmtMoney(inv.cashReceivedInCurrency, inv.currency)}`,
+      `*Balance / Change: ${fmtMoney(inv.changeDueInCurrency || 0, inv.currency)}*`
+    ] : []),
     ...(inv.currency !== "LKR" ? [`LKR Equivalent: ${fmtMoney(inv.totalLKR)} (1 ${inv.currency} = Rs.${inv.currency === "USD" ? invRates.USD : invRates.EUR})`] : []),
     ``,
     `Thank you for staying & dining at Sandy Edge Kalpitiya! 🌊`,
@@ -5718,8 +5909,8 @@ function showReceiptModal(invId, billMode = "detailed", preserveDraft = false) {
   const sec = getInvoiceSections({ ...i, items: advInfo.displayItems });
   const invRates = getInvoiceRates(i);
   const renderRow = (it) => `<tr>
-    <td class="py-1">${esc(it.name)} ${it.included ? '<span class="text-emerald-600 font-bold">(Included)</span>' : ''}</td>
-    <td class="py-1 text-right">${fmtMoney(fromLKR(it.totalLKR, i.currency, invRates), i.currency)}</td>
+    <td class="py-1 pr-2">${esc(it.name)} ${it.included ? '<span class="text-emerald-600 font-bold">(Included)</span>' : ''}</td>
+    <td class="py-1 text-right whitespace-nowrap">${fmtMoney(fromLKR(it.totalLKR, i.currency, invRates), i.currency)}</td>
   </tr>`;
 
   let tableBodyHTML = "";
@@ -5748,14 +5939,14 @@ function showReceiptModal(invId, billMode = "detailed", preserveDraft = false) {
       <p class="text-[11px] text-slate-500">Kandakkuliya, Kudawa, Kalpitiya, Sri Lanka</p>
       <p class="text-[11px] text-slate-500">+94 71 057 4295 • +94 75 544 2211 • +94 71 377 8138</p>
     </div>
-    <div class="flex justify-between text-xs mb-3">
-      <div>
+    <div class="flex justify-between gap-2 text-xs mb-3">
+      <div class="min-w-0">
         <div><strong>Bill No:</strong> <span class="font-mono">${esc(i.billNo)}</span></div>
         <div><strong>Guest:</strong> ${esc(i.customerName)}</div>
         <div><strong>Unit:</strong> ${esc(i.cabanaName)} (${esc(i.billingPref)})</div>
-        ${i.checkInDate && i.checkOutDate ? `<div><strong>Stay:</strong> ${esc(i.checkInDate)} → ${esc(i.checkOutDate)}</div>` : ''}
+        ${i.checkInDate && i.checkOutDate ? `<div class="whitespace-nowrap"><strong>Stay:</strong> ${esc(i.checkInDate)} → ${esc(i.checkOutDate)}</div>` : ''}
       </div>
-      <div class="text-right">
+      <div class="text-right shrink-0 whitespace-nowrap">
         <div><strong>Date:</strong> ${esc(i.date)}</div>
         <div><strong>Time:</strong> ${esc(i.time)}</div>
         <div><strong>Paid via:</strong> ${esc(i.paymentMethod)}</div>
@@ -5777,9 +5968,15 @@ function showReceiptModal(invId, billMode = "detailed", preserveDraft = false) {
     </table>
     <div class="flex justify-between font-black text-base">
       <span>${i.isProforma ? `BALANCE DUE (${i.currency})` : `TOTAL PAID (${i.currency})`}</span>
-      <span>${fmtMoney(i.totalInCurrency, i.currency)}</span>
+      <span class="whitespace-nowrap">${fmtMoney(i.totalInCurrency, i.currency)}</span>
     </div>
-    ${i.currency !== "LKR" ? `<div class="text-right text-[11px] text-slate-500">LKR Equivalent: ${fmtMoney(i.totalLKR)} • Rate: 1 ${i.currency} = Rs.${i.currency === "USD" ? invRates.USD : invRates.EUR}</div>` : ''}
+    ${Number(i.cashReceivedInCurrency) > 0 ? `
+      <div class="mt-2 pt-2 border-t border-dashed border-slate-300 space-y-1 text-xs">
+        <div class="flex justify-between font-semibold text-slate-700"><span>Cash Received</span><span class="font-mono whitespace-nowrap">${fmtMoney(i.cashReceivedInCurrency, i.currency)}</span></div>
+        <div class="flex justify-between font-extrabold text-emerald-800"><span>Balance / Change</span><span class="font-mono whitespace-nowrap">${fmtMoney(i.changeDueInCurrency || 0, i.currency)}</span></div>
+      </div>
+    ` : ''}
+    ${i.currency !== "LKR" ? `<div class="text-right text-[11px] text-slate-500 mt-1">LKR Equivalent: ${fmtMoney(i.totalLKR)} • Rate: 1 ${i.currency} = Rs.${i.currency === "USD" ? invRates.USD : invRates.EUR}</div>` : ''}
     <p class="text-center text-[11px] text-slate-500 mt-4 pt-2 border-t">Thank you for staying & dining at Sandy Edge Kalpitiya! 🌊</p>
   `;
 
